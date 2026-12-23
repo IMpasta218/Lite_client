@@ -1,0 +1,98 @@
+package com.liteclient.config;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import net.fabricmc.loader.api.FabricLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public class LiteConfig {
+    public static final class HudWidgetConfig {
+        public boolean enabled;
+        public int x, y;
+        public HudWidgetConfig() {}
+        public HudWidgetConfig(boolean enabled, int x, int y) { this.enabled = enabled; this.x = x; this.y = y; }
+    }
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("liteclient.json");
+    private static LiteConfig INSTANCE = new LiteConfig();
+
+    public boolean customTitleScreen = true;
+    public boolean fullbright = false;
+    public boolean lowSpecMode = false;
+    public boolean elyBySkinsEnabled = true;
+    public boolean elyBySkinsForAll = false;
+    public boolean zoomEnabled = true;
+    public float zoomFovMultiplier = 0.30f;
+    public boolean hidePotionSwirls = false;
+    public boolean compactDurabilityTooltip = true;
+    public boolean toggleSprint = false;
+    public boolean hudEnabled = true;
+    public int hudBgAlpha = 153;
+    public String quickPlayServer = "localhost";
+    public String microsoftClientId = "";
+    public Map<String, HudWidgetConfig> hudWidgets = new LinkedHashMap<>();
+
+    public static LiteConfig get() { return INSTANCE; }
+
+    public static void load() {
+        if (!Files.exists(CONFIG_PATH)) {
+            INSTANCE = new LiteConfig();
+            INSTANCE.ensureDefaults(false);
+            save();
+            return;
+        }
+        try {
+            LiteConfig loaded = GSON.fromJson(Files.readString(CONFIG_PATH), LiteConfig.class);
+            if (loaded != null) {
+                if (loaded.quickPlayServer == null) loaded.quickPlayServer = "localhost";
+                if (loaded.microsoftClientId == null) loaded.microsoftClientId = "";
+                if (loaded.hudWidgets == null) loaded.hudWidgets = new LinkedHashMap<>();
+                loaded.zoomFovMultiplier = Math.max(0.10f, Math.min(0.80f, loaded.zoomFovMultiplier));
+                loaded.hudBgAlpha = Math.max(0, Math.min(255, loaded.hudBgAlpha));
+                INSTANCE = loaded;
+                INSTANCE.ensureDefaults(false);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void resetHudPositions() { ensureDefaults(true); save(); }
+
+    public void ensureDefaults(boolean resetPos) {
+        reg("fps", true, 8, 8, resetPos);           reg("memory", true, 8, 30, resetPos);
+        reg("coords", true, 8, 52, resetPos);       reg("account", true, 8, 74, resetPos);
+        reg("ping", false, 8, 96, resetPos);        reg("cps", false, 8, 118, resetPos);
+        reg("tps", false, 8, 140, resetPos);        reg("direction", false, 8, 162, resetPos);
+        reg("biome", false, 8, 184, resetPos);      reg("speed", false, 8, 206, resetPos);
+        reg("combo", false, 150, 8, resetPos);      reg("reach", false, 150, 30, resetPos);
+        reg("gamemode", false, 150, 52, resetPos);  reg("serverIp", false, 150, 74, resetPos);
+        reg("day", false, 150, 96, resetPos);       reg("gameTime", false, 150, 118, resetPos);
+        reg("irlTime", false, 150, 140, resetPos);  reg("playtime", false, 150, 162, resetPos);
+        reg("lightLevel", false, 150, 184, resetPos); reg("sprintStatus", false, 150, 206, resetPos);
+        reg("vitals", false, 300, 8, resetPos);     reg("saturation", false, 300, 30, resetPos);
+        reg("lookingAt", false, 300, 52, resetPos); reg("heldItem", false, 300, 74, resetPos);
+        reg("armor", false, 300, 98, resetPos);     reg("potions", false, 300, 160, resetPos);
+        reg("resources", false, 460, 8, resetPos);  reg("keystrokes", false, 460, 44, resetPos);
+    }
+
+    private void reg(String id, boolean defOn, int dx, int dy, boolean reset) {
+        HudWidgetConfig w = this.hudWidgets.get(id);
+        if (w == null) this.hudWidgets.put(id, new HudWidgetConfig(defOn, dx, dy));
+        else if (reset) { w.x = dx; w.y = dy; }
+    }
+
+    public HudWidgetConfig widget(String id) {
+        return this.hudWidgets.computeIfAbsent(id, k -> new HudWidgetConfig(false, 8, 8));
+    }
+
+    public static void save() {
+        try {
+            Files.createDirectories(CONFIG_PATH.getParent());
+            Files.writeString(CONFIG_PATH, GSON.toJson(INSTANCE));
+        } catch (Exception ignored) {}
+    }
+}

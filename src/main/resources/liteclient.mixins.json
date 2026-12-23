@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "package": "com.liteclient.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "MinecraftUserAccessor",
+    "GuiScreenMixin",
+    "SkinManagerAccessor",
+    "PlayerInfoMixin",
+    "MouseHandlerMixin",
+    "MultiPlayerGameModeMixin",
+    "ClientPacketListenerMixin",
+    "OptionInstanceMixin",
+    "CameraMixin",
+    "ClientLevelMixin",
+    "LiteMenusMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

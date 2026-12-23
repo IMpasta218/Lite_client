@@ -1,0 +1,78 @@
+package com.liteclient;
+
+import com.liteclient.auth.AccountManager;
+import com.liteclient.compat.ModMenuBridge;
+import com.liteclient.config.LiteConfig;
+import com.liteclient.config.PackManager;
+import com.liteclient.friends.FriendsManager;
+import com.liteclient.gui.OneMenuScreen;
+import com.liteclient.hud.HudTracker;
+import com.liteclient.hud.LiteHudRenderer;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+public class LiteClientMod implements ClientModInitializer {
+    public static final String MOD_ID = "liteclient";
+    private static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MOD_ID, "hud");
+    private static final KeyMapping.Category CATEGORY =
+            KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+
+    private static KeyMapping openMenuKey;
+    private static KeyMapping zoomKey;
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onInitializeClient() {
+        LiteConfig.load();
+        AccountManager.load();
+        FriendsManager.load();
+        ModMenuBridge.discover();
+
+        FabricLoader.getInstance().getModContainer(MOD_ID).ifPresent(container -> {
+            ResourceManagerHelper.registerBuiltinResourcePack(
+                    Identifier.fromNamespaceAndPath(MOD_ID, "fullbright"), container, ResourcePackActivationType.NORMAL);
+            ResourceManagerHelper.registerBuiltinResourcePack(
+                    Identifier.fromNamespaceAndPath(MOD_ID, "clear_overlays"), container, ResourcePackActivationType.NORMAL);
+            ResourceManagerHelper.registerBuiltinResourcePack(
+                    Identifier.fromNamespaceAndPath(MOD_ID, "clear_weather"), container, ResourcePackActivationType.NORMAL);
+        });
+
+        openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.liteclient.open_menu", InputConstants.Type.KEYSYM, InputConstants.KEY_RSHIFT, CATEGORY));
+        zoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.liteclient.zoom", InputConstants.Type.KEYSYM, InputConstants.KEY_C, CATEGORY));
+
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            PackManager.sync(mc);
+            HudTracker.tick(mc);
+            while (openMenuKey.consumeClick()) {
+                if (mc.gui.screen() == null) mc.gui.setScreen(new OneMenuScreen(null));
+            }
+            HudTracker.setZoomHeld(mc.gui.screen() == null && zoomKey.isDown());
+        });
+
+        ItemTooltipCallback.EVENT.register((stack, ctx, flag, lines) -> {
+            if (!LiteConfig.get().compactDurabilityTooltip || !stack.isDamageableItem()) return;
+            int max = stack.getMaxDamage();
+            int rem = Math.max(0, max - stack.getDamageValue());
+            int pct = max > 0 ? (rem * 100) / max : 100;
+            lines.add(Component.literal("Durability: " + rem + "/" + max + " (" + pct + "%)")
+                    .withStyle(ChatFormatting.GRAY));
+        });
+
+        HudElementRegistry.attachElementAfter(
+                VanillaHudElements.MISC_OVERLAYS, HUD_ID, LiteHudRenderer::extract);
+    }
+}
