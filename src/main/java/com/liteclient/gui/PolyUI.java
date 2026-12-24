@@ -4,18 +4,18 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public final class PolyUI {
-    public static final int BG_BASE = 0xFF0A0D14;
-    public static final int SURFACE = 0xEE121622;
-    public static final int DOCK_BG = 0xF0111521;
-    public static final int CARD_BG = 0xFF141926;
-    public static final int CARD_HOVER = 0xFF192031;
-    public static final int CARD_SELECTED = 0xFF192542;
-    public static final int INPUT_BG = 0xFF0D111C;
-    public static final int BORDER = 0xFF232A3E;
-    public static final int BORDER_HOVER = 0xFF333F5E;
-    public static final int ACCENT = 0xFF3B6FF5;
-    public static final int ACCENT_HOVER = 0xFF5484FF;
-    public static final int ACCENT_SOFT = 0x293B6FF5;
+    public static int BG_BASE = 0xFF0A0D14;
+    public static int SURFACE = 0xEE121622;
+    public static int DOCK_BG = 0xF0111521;
+    public static int CARD_BG = 0xFF141926;
+    public static int CARD_HOVER = 0xFF192031;
+    public static int CARD_SELECTED = 0xFF192542;
+    public static int INPUT_BG = 0xFF0D111C;
+    public static int BORDER = 0xFF232A3E;
+    public static int BORDER_HOVER = 0xFF333F5E;
+    public static int ACCENT = 0xFF3B6FF5;
+    public static int ACCENT_HOVER = 0xFF5484FF;
+    public static int ACCENT_SOFT = 0x293B6FF5;
     public static final int DANGER_BG = 0xFF2A161E;
     public static final int DANGER = 0xFFE04858;
     public static final int DANGER_BORDER = 0xFF5E2331;
@@ -35,6 +35,35 @@ public final class PolyUI {
     private static final int[] R5 = {3, 1, 1};
     private static final int[] R6 = {4, 2, 1, 1};
     private static final int[] R8 = {5, 3, 2, 1, 1};
+
+    public static int GLOW_TOP = 0xFF28499C;
+    public static int GLOW_BOT = 0xFF1E2F60;
+    public static boolean BACKDROP_GLOW = true;
+
+    public static void applyTheme(int accentRgb, int bgRgb, boolean glow) {
+        int acc = accentRgb & 0x00FFFFFF;
+        int bg = bgRgb & 0x00FFFFFF;
+        BACKDROP_GLOW = glow;
+        ACCENT = 0xFF000000 | acc;
+        ACCENT_HOVER = lerpColor(ACCENT, 0xFFFFFFFF, 0.24f);
+        ACCENT_SOFT = withAlpha(acc, 0x2A);
+        BG_BASE = 0xFF000000 | bg;
+        SURFACE = withAlpha(lerpColor(BG_BASE, 0xFFFFFFFF, 0.048f), 0xEE);
+        DOCK_BG = withAlpha(lerpColor(BG_BASE, 0xFFFFFFFF, 0.036f), 0xF0);
+        CARD_BG = lerpColor(BG_BASE, 0xFFFFFFFF, 0.058f);
+        CARD_HOVER = lerpColor(BG_BASE, 0xFFFFFFFF, 0.098f);
+        CARD_SELECTED = lerpColor(BG_BASE, ACCENT, 0.24f);
+        INPUT_BG = lerpColor(BG_BASE, 0xFF000000, 0.22f);
+        BORDER = lerpColor(BG_BASE, 0xFFFFFFFF, 0.135f);
+        BORDER_HOVER = lerpColor(lerpColor(BG_BASE, 0xFFFFFFFF, 0.22f), ACCENT, 0.26f);
+        GLOW_TOP = lerpColor(BG_BASE, ACCENT, 0.36f);
+        GLOW_BOT = lerpColor(BG_BASE, ACCENT, 0.22f);
+    }
+
+    public static boolean isLightColor(int argb) {
+        int r = (argb >>> 16) & 0xFF, g = (argb >>> 8) & 0xFF, b = argb & 0xFF;
+        return (r * 299 + g * 587 + b * 114) > 186000;
+    }
 
     private PolyUI() {}
 
@@ -64,20 +93,16 @@ public final class PolyUI {
 
     public static void drawBackdrop(GuiGraphicsExtractor g, int w, int h) {
         g.fill(0, 0, w, h, BG_BASE);
+        if (!BACKDROP_GLOW) return;
         int bandH = Math.max(12, h / 14);
-        int topBands = 6;
-        for (int i = 0; i < topBands; i++) {
-            float f = 1.0f - (float) i / topBands;
-            int alpha = (int) (34.0f * f * f);
-            g.fill(0, i * bandH, w, Math.min(h, (i + 1) * bandH), withAlpha(0x28499C, alpha));
+        for (int i = 0; i < 6; i++) {
+            float f = 1.0f - (float) i / 6;
+            g.fill(0, i * bandH, w, Math.min(h, (i + 1) * bandH), withAlpha(GLOW_TOP, (int) (38.0f * f * f)));
         }
-        int botBands = 3;
-        for (int i = 0; i < botBands; i++) {
-            float f = 1.0f - (float) i / botBands;
-            int alpha = (int) (18.0f * f * f);
+        for (int i = 0; i < 3; i++) {
+            float f = 1.0f - (float) i / 3;
             int y2 = h - i * bandH;
-            int y1 = Math.max(0, y2 - bandH);
-            g.fill(0, y1, w, y2, withAlpha(0x1E2F60, alpha));
+            g.fill(0, Math.max(0, y2 - bandH), w, y2, withAlpha(GLOW_BOT, (int) (20.0f * f * f)));
         }
     }
 
@@ -214,9 +239,9 @@ public final class PolyUI {
                 bg = 0xFF10141F; border = 0xFF1B2133; sheen = 0; txt = TEXT_DIM;
             } else if (this.style == PRIMARY) {
                 bg = lerpColor(ACCENT, ACCENT_HOVER, this.hover);
-                border = lerpColor(0xFF4C7DF8, 0xFF84A8FF, this.hover);
+                border = lerpColor(lerpColor(ACCENT, 0xFFFFFFFF, 0.16f), lerpColor(ACCENT, 0xFFFFFFFF, 0.42f), this.hover);
                 sheen = SHEEN_BRIGHT;
-                txt = TEXT_PRIMARY;
+                txt = isLightColor(bg) ? 0xFF0A0D14 : TEXT_PRIMARY;
             } else if (this.style == DANGER_STYLE) {
                 bg = lerpColor(DANGER_BG, DANGER, this.hover);
                 border = lerpColor(DANGER_BORDER, 0xFFF26D7B, this.hover);

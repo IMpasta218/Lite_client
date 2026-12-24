@@ -2,9 +2,11 @@ package com.liteclient.mixin;
 
 import com.liteclient.gui.LiteMultiplayerScreen;
 import com.liteclient.gui.LiteOptionsScreen;
+import com.liteclient.gui.LitePauseScreen;
 import com.liteclient.gui.LiteSingleplayerScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
@@ -23,6 +25,14 @@ public abstract class LiteMenusMixin {
     private Screen liteclient$redirectWorldAndServerMenus(Screen next) {
         if (next instanceof SelectWorldScreen) return new LiteSingleplayerScreen(this.screen);
         if (next instanceof JoinMultiplayerScreen) return new LiteMultiplayerScreen(this.screen);
+        if (next instanceof PauseScreen p) {
+            if (LitePauseScreen.bypassRedirect) {
+                LitePauseScreen.bypassRedirect = false;
+                return next;
+            }
+            if (p.showsPauseMenu()) return new LitePauseScreen(true);
+            return next;
+        }
         if (next instanceof OptionsScreen) {
             if (LiteOptionsScreen.bypassRedirect) {
                 LiteOptionsScreen.bypassRedirect = false;

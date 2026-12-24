@@ -13,7 +13,15 @@
     "OptionInstanceMixin",
     "CameraMixin",
     "ClientLevelMixin",
-    "LiteMenusMixin"
+    "LiteMenusMixin",
+    "SubfolderPacksMixin",
+    "VanillaTitleMixin",
+    "PanoramaAccessor",
+    "CubeMapTextureMixin",
+    "ScreenEffectRendererMixin",
+    "ItemInHandRendererMixin",
+    "ChatComponentMixin",
+    "ChatPlusMixin"
   ],
   "injectors": {
     "defaultRequire": 1

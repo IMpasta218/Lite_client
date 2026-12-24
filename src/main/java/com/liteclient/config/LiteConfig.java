@@ -12,8 +12,10 @@ public class LiteConfig {
     public static final class HudWidgetConfig {
         public boolean enabled;
         public int x, y;
+        public float scale = 1.0f;
         public HudWidgetConfig() {}
-        public HudWidgetConfig(boolean enabled, int x, int y) { this.enabled = enabled; this.x = x; this.y = y; }
+        public HudWidgetConfig(boolean enabled, int x, int y) { this.enabled = enabled; this.x = x; this.y = y; this.scale = 1.0f; }
+        public HudWidgetConfig(boolean enabled, int x, int y, float scale) { this.enabled = enabled; this.x = x; this.y = y; this.scale = scale; }
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -34,6 +36,16 @@ public class LiteConfig {
     public int hudBgAlpha = 153;
     public String quickPlayServer = "localhost";
     public String microsoftClientId = "";
+    public int themeAccent = 0x3B6FF5;
+    public int themeBg = 0x0A0D14;
+    public boolean themeBackdropGlow = true;
+    public float lowFireOffset = 0.0f;
+    public float lowShieldOffset = 0.0f;
+    public int chatHistoryLimit = 1000;
+    public boolean chatPolyStyle = true;
+    public String chatBind1 = "gg";
+    public String chatBind2 = "/hub";
+    public String activeProfile = "Default";
     public Map<String, HudWidgetConfig> hudWidgets = new LinkedHashMap<>();
 
     public static LiteConfig get() { return INSTANCE; }
@@ -77,12 +89,23 @@ public class LiteConfig {
         reg("lookingAt", false, 300, 52, resetPos); reg("heldItem", false, 300, 74, resetPos);
         reg("armor", false, 300, 98, resetPos);     reg("potions", false, 300, 160, resetPos);
         reg("resources", false, 460, 8, resetPos);  reg("keystrokes", false, 460, 44, resetPos);
+        reg("totems", false, 460, 134, resetPos);      reg("arrows", false, 460, 156, resetPos);
+        reg("pearls", false, 460, 178, resetPos);      reg("gapples", false, 460, 200, resetPos);
+        reg("blocks", false, 460, 222, resetPos);      reg("xpLevel", false, 300, 198, resetPos);
+        reg("netherCoords", false, 8, 228, resetPos);  reg("chunkCoords", false, 8, 250, resetPos);
+        reg("daylight", false, 150, 228, resetPos);    reg("compass", false, 220, 8, resetPos);
+        reg("combatTarget", false, 300, 220, resetPos); reg("durabilityAlert", false, 300, 242, resetPos);
+        reg("perfectMend", false, 300, 264, resetPos);
+        reg("helmetDura", false, 300, 100, resetPos);
+        reg("chestDura", false, 300, 122, resetPos);
+        reg("legsDura", false, 300, 144, resetPos);
+        reg("bootsDura", false, 300, 166, resetPos);
     }
 
     private void reg(String id, boolean defOn, int dx, int dy, boolean reset) {
         HudWidgetConfig w = this.hudWidgets.get(id);
         if (w == null) this.hudWidgets.put(id, new HudWidgetConfig(defOn, dx, dy));
-        else if (reset) { w.x = dx; w.y = dy; }
+        else if (reset) { w.x = dx; w.y = dy; w.scale = 1.0f; }
     }
 
     public HudWidgetConfig widget(String id) {

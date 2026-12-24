@@ -68,8 +68,8 @@ public class LiteOptionsScreen extends Screen {
         this.panelX = (this.width - this.panelW) / 2;
         this.headerY = 10;
         this.bodyY = this.headerY + HEADER_H + 8;
-        this.dockY = this.height - DOCK_H - 10;
-        this.bodyH = Math.max(140, this.dockY - 8 - this.bodyY);
+        this.dockY = this.height - 8;
+        this.bodyH = Math.max(140, this.dockY - this.bodyY);
         this.twoCol = this.panelW >= 420;
 
         if (this.twoCol) {
@@ -97,43 +97,16 @@ public class LiteOptionsScreen extends Screen {
 
     private void buildSliders() {
         this.sliders.clear();
-        int ix = this.leftX + 10, iw = this.leftW - 20;
+        int ix = this.leftX + 10, iw = this.leftW - 20, g = 6, cw = (iw - g) / 2, rw = iw - cw - g;
         int y = this.bodyY + 22;
-
-        addSlider(ix, y, iw, "FOV", 30, 110, 1,
-                () -> this.options.fov().get(),
-                v -> this.options.fov().set((int) v),
-                v -> ((int) v) + "°", PolyUI.ACCENT);
+        addSlider(ix, y, cw, "FOV", 30, 110, 1, () -> this.options.fov().get(), v -> this.options.fov().set((int) v), v -> ((int) v) + "°", PolyUI.ACCENT);
+        addSlider(ix + cw + g, y, rw, "Max FPS", 10, 260, 10, () -> this.options.framerateLimit().get(), v -> this.options.framerateLimit().set((int) v), v -> ((int) v) >= 260 ? "Unlim" : ((int) v) + " fps", PolyUI.GREEN);
         y += SLIDER_H + SLIDER_GAP;
-
-        addSlider(ix, y, iw, "Render Distance", 2, 32, 1,
-                () -> this.options.renderDistance().get(),
-                v -> this.options.renderDistance().set((int) v),
-                v -> ((int) v) + " chunks", PolyUI.SKY);
+        addSlider(ix, y, cw, "Render", 2, 32, 1, () -> this.options.renderDistance().get(), v -> this.options.renderDistance().set((int) v), v -> ((int) v) + " ch", PolyUI.SKY);
+        addSlider(ix + cw + g, y, rw, "Sim Dist", 5, 32, 1, () -> this.options.simulationDistance().get(), v -> this.options.simulationDistance().set((int) v), v -> ((int) v) + " ch", PolyUI.SKY);
         y += SLIDER_H + SLIDER_GAP;
-
-        addSlider(ix, y, iw, "Sim Distance", 5, 32, 1,
-                () -> this.options.simulationDistance().get(),
-                v -> this.options.simulationDistance().set((int) v),
-                v -> ((int) v) + " chunks", PolyUI.SKY);
-        y += SLIDER_H + SLIDER_GAP;
-
-        addSlider(ix, y, iw, "Max FPS", 10, 260, 10,
-                () -> this.options.framerateLimit().get(),
-                v -> this.options.framerateLimit().set((int) v),
-                v -> ((int) v) >= 260 ? "Unlimited" : ((int) v) + " fps", PolyUI.GREEN);
-        y += SLIDER_H + SLIDER_GAP;
-
-        addSlider(ix, y, iw, "Brightness", 0.0, 1.0, 0.01,
-                () -> this.options.gamma().get(),
-                v -> this.options.gamma().set(v),
-                v -> Math.round(v * 100.0) + "%", PolyUI.AMBER);
-        y += SLIDER_H + SLIDER_GAP;
-
-        addSlider(ix, y, iw, "Master Volume", 0.0, 1.0, 0.01,
-                () -> this.options.getSoundSourceOptionInstance(SoundSource.MASTER).get(),
-                v -> this.options.getSoundSourceOptionInstance(SoundSource.MASTER).set(v),
-                v -> Math.round(v * 100.0) + "%", PolyUI.VIOLET);
+        addSlider(ix, y, cw, "Brightness", 0.0, 1.0, 0.01, () -> this.options.gamma().get(), v -> this.options.gamma().set(v), v -> Math.round(v * 100.0) + "%", PolyUI.AMBER);
+        addSlider(ix + cw + g, y, rw, "Volume", 0.0, 1.0, 0.01, () -> this.options.getSoundSourceOptionInstance(SoundSource.MASTER).get(), v -> this.options.getSoundSourceOptionInstance(SoundSource.MASTER).set(v), v -> Math.round(v * 100.0) + "%", PolyUI.VIOLET);
     }
 
     private void addSlider(int x, int y, int w, String label, double min, double max, double step,
@@ -147,7 +120,7 @@ public class LiteOptionsScreen extends Screen {
         this.toggles.clear();
         int ix = this.leftX + 10, iw = this.leftW - 20;
         int half = (iw - 6) / 2;
-        int y = this.bodyY + 22 + 6 * (SLIDER_H + SLIDER_GAP) + 2;
+        int y = this.bodyY + 22 + 3 * (SLIDER_H + SLIDER_GAP) + 6;
 
         this.toggles.add(new ToggleItem(ix, y, half, TOGGLE_H, "Fullscreen", PolyUI.ACCENT_HOVER,
                 () -> this.options.fullscreen().get(), v -> { this.options.fullscreen().set(v); this.dirty = true; }));
@@ -169,19 +142,27 @@ public class LiteOptionsScreen extends Screen {
         if (!this.twoCol) return;
         int ix = this.rightX + 8, iw = this.rightW - 16, y = this.bodyY + 22;
 
-        addCat(ix, y, iw, "Video Settings", PolyUI.ACCENT_HOVER, () -> new VideoSettingsScreen(this, this.minecraft, this.options)); y += CAT_H + CAT_GAP;
+        addCat(ix, y, iw, "Video Settings", PolyUI.ACCENT_HOVER, () -> new LiteVideoScreen(this, this.options)); y += CAT_H + CAT_GAP;
         addCat(ix, y, iw, "Sound & Music", PolyUI.SKY, () -> new LiteSoundScreen(this, this.options)); y += CAT_H + CAT_GAP;
-        addCat(ix, y, iw, "Controls & Keys", PolyUI.GREEN, () -> new ControlsScreen(this, this.options)); y += CAT_H + CAT_GAP;
+        addCat(ix, y, iw, "Controls & Keys", PolyUI.GREEN, () -> new LiteControlsScreen(this, this.options)); y += CAT_H + CAT_GAP;
         addCat(ix, y, iw, "Mouse Settings", PolyUI.GREEN, () -> new LiteMouseScreen(this, this.options)); y += CAT_H + CAT_GAP;
-        addCat(ix, y, iw, "Resource Packs", PolyUI.AMBER, () -> new PackSelectionScreen(
-                this.minecraft.getResourcePackRepository(),
-                repo -> { this.options.updateResourcePacks(repo); this.minecraft.gui.setScreen(this); },
-                this.minecraft.getResourcePackDirectory(),
-                Component.translatable("resourcePack.title"))); y += CAT_H + CAT_GAP;
+        addCat(ix, y, iw, "Resource Packs", PolyUI.AMBER, () -> new LitePackScreen(this, this.options)); y += CAT_H + CAT_GAP;
         addCat(ix, y, iw, "Skin & Cape", PolyUI.VIOLET, () -> new LiteSkinScreen(this, this.options)); y += CAT_H + CAT_GAP;
-        addCat(ix, y, iw, "Language", PolyUI.SKY, () -> new LanguageSelectScreen(this, this.options, this.minecraft.getLanguageManager())); y += CAT_H + CAT_GAP;
-        addCat(ix, y, iw, "Chat Settings", PolyUI.AMBER, () -> new ChatOptionsScreen(this, this.options)); y += CAT_H + CAT_GAP;
+        addCat(ix, y, iw, "Language", PolyUI.SKY, () -> new LiteLanguageScreen(this, this.options, this.minecraft.getLanguageManager())); y += CAT_H + CAT_GAP;
+        addCat(ix, y, iw, "Chat Settings", PolyUI.AMBER, () -> new LiteChatScreen(this, this.options));
+        addCat(ix, y, iw, "Theme & Colors", PolyUI.ACCENT, () -> new LiteThemeScreen(this));
         addCat(ix, y, iw, "Accessibility", PolyUI.VIOLET, () -> new AccessibilityOptionsScreen(this, this.options));
+
+        int n = this.categories.size();
+        int availH = Math.max(80, this.bodyH - 26);
+        int gap = availH >= 248 ? 4 : (availH >= 218 ? 3 : 2);
+        int ch = Math.max(15, Math.min(CAT_H, (availH - (n - 1) * gap) / n));
+        int cy = this.bodyY + 20;
+        for (int i = 0; i < n; i++) {
+            CatItem old = this.categories.get(i);
+            this.categories.set(i, new CatItem(ix, cy, iw, ch, old.label, old.color, old.factory));
+            cy += ch + gap;
+        }
     }
 
     private void addCat(int x, int y, int w, String label, int color, ScreenSupplier supplier) {
@@ -245,6 +226,9 @@ public class LiteOptionsScreen extends Screen {
             g.centeredText(this.font, this.font.plainSubstrByWidth(this.guiScaleLabel, this.guiScaleW - 14),
                     this.guiScaleX + this.guiScaleW / 2, this.guiScaleY + (this.guiScaleH - 8) / 2, PolyUI.TEXT_PRIMARY);
         }
+        if (this.guiScaleY + this.guiScaleH + 18 <= this.bodyY + this.bodyH) {
+            g.centeredText(this.font, "Changes auto-save", this.leftX + this.leftW / 2, this.bodyY + this.bodyH - 14, PolyUI.TEXT_DIM);
+        }
 
         // Right panel: Sub-menus
         if (this.twoCol) {
@@ -264,9 +248,7 @@ public class LiteOptionsScreen extends Screen {
             }
         }
 
-        // Bottom dock hint
-        PolyUI.drawCard(g, this.dockX, this.dockY, this.dockW, DOCK_H, 8, PolyUI.DOCK_BG, PolyUI.BORDER, PolyUI.SHEEN, !cfg.lowSpecMode);
-        g.centeredText(this.font, "Changes auto-save", this.width / 2, this.dockY + (DOCK_H - 8) / 2, PolyUI.TEXT_DIM);
+
 
         super.extractRenderState(g, mouseX, mouseY, delta);
     }

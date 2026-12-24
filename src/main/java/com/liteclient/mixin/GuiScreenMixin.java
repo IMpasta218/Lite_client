@@ -15,6 +15,10 @@ public class GuiScreenMixin {
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void liteclient$onSetScreen(Screen screen, CallbackInfo ci) {
         if (LiteConfig.get().customTitleScreen && screen instanceof TitleScreen && !(screen instanceof LiteTitleScreen)) {
+            if (LiteTitleScreen.bypassTitleRedirect) {
+                LiteTitleScreen.bypassTitleRedirect = false;
+                return;
+            }
             ((Gui) (Object) this).setScreen(new LiteTitleScreen());
             ci.cancel();
         }

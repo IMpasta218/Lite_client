@@ -30,12 +30,21 @@ public class LiteClientMod implements ClientModInitializer {
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 
     private static KeyMapping openMenuKey;
-    private static KeyMapping zoomKey;
+    private static KeyMapping zoomKey, clearChatKey, chatBind1Key, chatBind2Key;
+
+    private static void sendQuickChat(net.minecraft.client.Minecraft mc, String msg) {
+        if (mc.player == null || mc.getConnection() == null || msg == null) return;
+        String t = msg.trim();
+        if (t.isEmpty()) return;
+        if (t.startsWith("/")) mc.getConnection().sendCommand(t.substring(1));
+        else mc.getConnection().sendChat(t);
+    }
 
     @SuppressWarnings("deprecation")
     @Override
     public void onInitializeClient() {
         LiteConfig.load();
+        com.liteclient.gui.PolyUI.applyTheme(LiteConfig.get().themeAccent, LiteConfig.get().themeBg, LiteConfig.get().themeBackdropGlow);
         AccountManager.load();
         FriendsManager.load();
         ModMenuBridge.discover();
@@ -53,6 +62,12 @@ public class LiteClientMod implements ClientModInitializer {
                 "key.liteclient.open_menu", InputConstants.Type.KEYSYM, InputConstants.KEY_RSHIFT, CATEGORY));
         zoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.liteclient.zoom", InputConstants.Type.KEYSYM, InputConstants.KEY_C, CATEGORY));
+        clearChatKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.liteclient.clear_chat", InputConstants.Type.KEYSYM, InputConstants.KEY_F8, CATEGORY));
+        chatBind1Key = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.liteclient.chat_bind_1", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
+        chatBind2Key = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.liteclient.chat_bind_2", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             PackManager.sync(mc);
@@ -61,6 +76,10 @@ public class LiteClientMod implements ClientModInitializer {
                 if (mc.gui.screen() == null) mc.gui.setScreen(new OneMenuScreen(null));
             }
             HudTracker.setZoomHeld(mc.gui.screen() == null && zoomKey.isDown());
+            boolean f3Held = InputConstants.isKeyDown(mc.getWindow(), InputConstants.KEY_F3);
+            while (clearChatKey.consumeClick()) { if (f3Held) mc.gui.hud.getChat().clearMessages(false); }
+            while (chatBind1Key.consumeClick()) { sendQuickChat(mc, LiteConfig.get().chatBind1); }
+            while (chatBind2Key.consumeClick()) { sendQuickChat(mc, LiteConfig.get().chatBind2); }
         });
 
         ItemTooltipCallback.EVENT.register((stack, ctx, flag, lines) -> {
