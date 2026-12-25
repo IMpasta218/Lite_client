@@ -93,6 +93,12 @@ public final class ProfileManager {
             cur.lowShieldOffset = Math.max(0.0f, Math.min(1.0f, snap.lowShieldOffset));
             cur.chatHistoryLimit = Math.max(100, Math.min(2000, snap.chatHistoryLimit));
             cur.chatPolyStyle = snap.chatPolyStyle;
+            cur.compactChat = snap.compactChat;
+            cur.photoResMode = Math.max(0, Math.min(3, snap.photoResMode));
+            cur.photoFxEnabled = snap.photoFxEnabled;
+            cur.photoHideHud = snap.photoHideHud;
+            cur.photoHookF2 = snap.photoHookF2;
+            cur.compactChatWindow = Math.max(1, Math.min(50, snap.compactChatWindow));
             if (snap.chatBind1 != null) cur.chatBind1 = snap.chatBind1;
             if (snap.chatBind2 != null) cur.chatBind2 = snap.chatBind2;
             if (snap.hudWidgets != null && !snap.hudWidgets.isEmpty()) {

@@ -30,7 +30,7 @@ public class LiteClientMod implements ClientModInitializer {
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 
     private static KeyMapping openMenuKey;
-    private static KeyMapping zoomKey, clearChatKey, chatBind1Key, chatBind2Key;
+    private static KeyMapping zoomKey, clearChatKey, chatBind1Key, chatBind2Key, photoKey;
 
     private static void sendQuickChat(net.minecraft.client.Minecraft mc, String msg) {
         if (mc.player == null || mc.getConnection() == null || msg == null) return;
@@ -47,6 +47,7 @@ public class LiteClientMod implements ClientModInitializer {
         com.liteclient.gui.PolyUI.applyTheme(LiteConfig.get().themeAccent, LiteConfig.get().themeBg, LiteConfig.get().themeBackdropGlow);
         AccountManager.load();
         FriendsManager.load();
+        com.liteclient.config.EmojiManager.load();
         ModMenuBridge.discover();
 
         FabricLoader.getInstance().getModContainer(MOD_ID).ifPresent(container -> {
@@ -68,6 +69,8 @@ public class LiteClientMod implements ClientModInitializer {
                 "key.liteclient.chat_bind_1", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
         chatBind2Key = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.liteclient.chat_bind_2", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
+        photoKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.liteclient.photo_shot", InputConstants.Type.KEYSYM, InputConstants.KEY_F9, CATEGORY));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             PackManager.sync(mc);
@@ -80,6 +83,7 @@ public class LiteClientMod implements ClientModInitializer {
             while (clearChatKey.consumeClick()) { if (f3Held) mc.gui.hud.getChat().clearMessages(false); }
             while (chatBind1Key.consumeClick()) { sendQuickChat(mc, LiteConfig.get().chatBind1); }
             while (chatBind2Key.consumeClick()) { sendQuickChat(mc, LiteConfig.get().chatBind2); }
+            while (photoKey.consumeClick()) { com.liteclient.hud.LitePhotoMode.capture(mc); }
         });
 
         ItemTooltipCallback.EVENT.register((stack, ctx, flag, lines) -> {

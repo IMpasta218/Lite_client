@@ -61,12 +61,7 @@ public final class LiteHudRenderer {
             g.pose().scale(scale, scale);
             g.pose().translate((float) -x, (float) -y);
         }
-        if (scaled) {
-            g.pose().pushMatrix();
-            g.pose().translate((float) x, (float) y);
-            g.pose().scale(scale, scale);
-            g.pose().translate((float) -x, (float) -y);
-        }
+
         if (alpha > 0 || preview) {
             int a = Math.max(preview ? 150 : 0, Math.min(255, alpha));
             int bg = PolyUI.withAlpha(PolyUI.BG_BASE, a);
@@ -85,15 +80,13 @@ public final class LiteHudRenderer {
         if (scaled) {
             g.pose().popMatrix();
         }
-        if (scaled) {
-            g.pose().popMatrix();
-        }
+
         return new BoxBounds(x, y, w, h);
     }
 
     private static BoxBounds renderFullArmorUku(GuiGraphicsExtractor g, Minecraft mc, int x, int y, int alpha, boolean preview, boolean hi, float scale) {
         EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
-        ItemStack[] defs = {PREVIEW_HELM, PREVIEW_CHEST, PREVIEW_LEGS, PREVIEW_BOOTS};
+        ItemStack[] defs = {getPreviewHelm(), getPreviewChest(), getPreviewLegs(), getPreviewBoots()};
         int maxInnerW = 0, rowCount = 0;
         for (int i = 0; i < 4; i++) {
             ItemStack st = mc.player != null ? mc.player.getItemBySlot(slots[i]) : ItemStack.EMPTY;
@@ -189,10 +182,11 @@ public final class LiteHudRenderer {
     );
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final ItemStack PREVIEW_HELM = new ItemStack(Items.DIAMOND_HELMET);
-    private static final ItemStack PREVIEW_CHEST = new ItemStack(Items.DIAMOND_CHESTPLATE);
-    private static final ItemStack PREVIEW_LEGS = new ItemStack(Items.DIAMOND_LEGGINGS);
-    private static final ItemStack PREVIEW_BOOTS = new ItemStack(Items.DIAMOND_BOOTS);
+    private static ItemStack previewHelm, previewChest, previewLegs, previewBoots;
+    private static ItemStack getPreviewHelm() { return previewHelm != null ? previewHelm : (previewHelm = new ItemStack(Items.DIAMOND_HELMET)); }
+    private static ItemStack getPreviewChest() { return previewChest != null ? previewChest : (previewChest = new ItemStack(Items.DIAMOND_CHESTPLATE)); }
+    private static ItemStack getPreviewLegs() { return previewLegs != null ? previewLegs : (previewLegs = new ItemStack(Items.DIAMOND_LEGGINGS)); }
+    private static ItemStack getPreviewBoots() { return previewBoots != null ? previewBoots : (previewBoots = new ItemStack(Items.DIAMOND_BOOTS)); }
     private static final int CONNECT_GAP = 6, MAX_HUD = 48;
     private static final int[] HX = new int[MAX_HUD], HY = new int[MAX_HUD], HW = new int[MAX_HUD], HH = new int[MAX_HUD];
     private static final int[] HACC = new int[MAX_HUD], HPAR = new int[MAX_HUD];
@@ -207,7 +201,8 @@ public final class LiteHudRenderer {
 
     public static void extract(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         LiteConfig cfg = LiteConfig.get();
-        if (!cfg.hudEnabled) return;
+        if (LitePhotoMode.isCapturing()) return;
+        if (!cfg.hudEnabled) { LitePhotoMode.renderToast(graphics, Minecraft.getInstance()); return; }
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.gui.screen() != null || mc.gui.hud.isHidden()) return;
         refreshSlowSamples(mc);
@@ -236,6 +231,7 @@ public final class LiteHudRenderer {
             count++;
         }
         renderConnectedGroups(graphics, mc, count, cfg.hudBgAlpha);
+        LitePhotoMode.renderToast(graphics, mc);
     }
 
     private static int hudFind(int i) {
@@ -355,10 +351,10 @@ public final class LiteHudRenderer {
     }
 
     private static BoxBounds renderModule(GuiGraphicsExtractor g, Minecraft mc, String id, int x, int y, int alpha, boolean preview, boolean hi, float scale) {
-        if ("helmetDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.HEAD, PREVIEW_HELM, "Helm", x, y, alpha, preview, hi, scale);
-        if ("chestDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.CHEST, PREVIEW_CHEST, "Chest", x, y, alpha, preview, hi, scale);
-        if ("legsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.LEGS, PREVIEW_LEGS, "Legs", x, y, alpha, preview, hi, scale);
-        if ("bootsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.FEET, PREVIEW_BOOTS, "Boots", x, y, alpha, preview, hi, scale);
+        if ("helmetDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.HEAD, getPreviewHelm(), "Helm", x, y, alpha, preview, hi, scale);
+        if ("chestDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.CHEST, getPreviewChest(), "Chest", x, y, alpha, preview, hi, scale);
+        if ("legsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.LEGS, getPreviewLegs(), "Legs", x, y, alpha, preview, hi, scale);
+        if ("bootsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.FEET, getPreviewBoots(), "Boots", x, y, alpha, preview, hi, scale);
         if ("armor".equals(id)) return renderFullArmorUku(g, mc, x, y, alpha, preview, hi, scale);
         if ("keystrokes".equals(id)) return renderKeystrokes(g, mc, x, y, alpha, preview, hi);
         List<String> lines = buildLines(mc, id, preview);
@@ -369,20 +365,31 @@ public final class LiteHudRenderer {
         int accent = moduleAccent(id);
         int textX = x + (single ? 12 : 10);
         int w = maxW + (single ? 18 : 16), h = lines.size() * 11 + 7;
-        if (alpha > 0 || preview) {
-            int a = Math.max(preview ? 150 : 0, Math.min(255, alpha));
-            int bg = PolyUI.withAlpha(PolyUI.BG_BASE, a);
-            int bd = hi ? PolyUI.ACCENT_HOVER : (preview ? PolyUI.withAlpha(PolyUI.ACCENT, 0x99) : PolyUI.withAlpha(PolyUI.BORDER_HOVER, Math.min(220, a + 45)));
-            int sheen = a >= 40 ? PolyUI.withAlpha(0xFFFFFF, Math.min(24, a / 8)) : 0;
-            PolyUI.drawCard(g, x, y, w, h, single ? 5 : 6, bg, bd, sheen, false);
-            if (single) {
-                g.fill(x + 6, y + h / 2 - 1, x + 9, y + h / 2 + 2, accent);
-            } else {
-                PolyUI.roundedFill(g, x + 4, y + 6, 2, h - 12, 1, accent);
-            }
+        boolean scaled = Math.abs(scale - 1.0f) > 0.01f;
+        if (scaled) {
+            g.pose().pushMatrix();
+            g.pose().translate((float) x, (float) y);
+            g.pose().scale(scale, scale);
+            g.pose().translate((float) -x, (float) -y);
         }
-        int ty = y + 4;
-        for (String line : lines) { g.text(mc.font, line, textX, ty, PolyUI.TEXT_PRIMARY, true); ty += 11; }
+        try {
+            if (alpha > 0 || preview) {
+                int a = Math.max(preview ? 150 : 0, Math.min(255, alpha));
+                int bg = PolyUI.withAlpha(PolyUI.BG_BASE, a);
+                int bd = hi ? PolyUI.ACCENT_HOVER : (preview ? PolyUI.withAlpha(PolyUI.ACCENT, 0x99) : PolyUI.withAlpha(PolyUI.BORDER_HOVER, Math.min(220, a + 45)));
+                int sheen = a >= 40 ? PolyUI.withAlpha(0xFFFFFF, Math.min(24, a / 8)) : 0;
+                PolyUI.drawCard(g, x, y, w, h, single ? 5 : 6, bg, bd, sheen, false);
+                if (single) {
+                    g.fill(x + 6, y + h / 2 - 1, x + 9, y + h / 2 + 2, accent);
+                } else {
+                    PolyUI.roundedFill(g, x + 4, y + 6, 2, h - 12, 1, accent);
+                }
+            }
+            int ty = y + 4;
+            for (String line : lines) { g.text(mc.font, line, textX, ty, PolyUI.TEXT_PRIMARY, true); ty += 11; }
+        } finally {
+            if (scaled) g.pose().popMatrix();
+        }
         return new BoxBounds(x, y, w, h);
     }
 

@@ -18,11 +18,14 @@ public class LiteThemeScreen extends Screen {
     private static final int[] BG_COLS = {0x0A0D14, 0x0F1014, 0x030305, 0x13161E, 0x09130F, 0x120B17};
     private static final String[] CH_NAMES = {"Red", "Green", "Blue"};
     private static final int[] CH_COLS = {0xFFEF4444, 0xFF22C55E, 0xFF3B82F6};
+    private static final String[] SKIN_POS = {"Left", "Center", "Right"};
+    private static final String[] BAR_POS = {"Top-Right", "Top-Left", "Bot-Right", "Bot-Left"};
 
     private final Screen parent;
     private int panelX, panelW, headerY, bodyY, bodyH;
     private int accY, accW, accGap = 5, bgY, bgW, bgGap = 5, rgbY, rgbW, rgbGap = 6, slH = 28, glowY;
-    private int dragCh = -1;
+    private int layY, row1Y, row2Y, offY, thirdW, halfW;
+    private int dragId = -1; // 0..2 RGB, 3 SkinX, 4 SkinY, 5 QpX, 6 QpY
     private double scroll = 0.0, maxScroll = 0.0;
     private float glowKnob = 1.0f, glowHov = 0.0f;
     private long lastFrameNs = 0L;
@@ -49,34 +52,51 @@ public class LiteThemeScreen extends Screen {
         this.btnReset.x = this.btnDone.x - 58; this.btnReset.y = this.headerY + 6; this.btnReset.w = 52; this.btnReset.h = 22;
 
         int iw = this.panelW - 24;
-        this.accW = (iw - this.accGap * 3) / 4;
-        this.accY = this.bodyY + 20;
-        this.bgW = (iw - this.bgGap * 2) / 3;
-        this.bgY = this.accY + 44 + 18;
-        this.rgbW = (iw - this.rgbGap * 2) / 3;
-        this.rgbY = this.bgY + 44 + 18;
+        this.accW = (iw - this.accGap * 3) / 4; this.accY = this.bodyY + 20;
+        this.bgW = (iw - this.bgGap * 2) / 3; this.bgY = this.accY + 44 + 18;
+        this.rgbW = (iw - this.rgbGap * 2) / 3; this.rgbY = this.bgY + 44 + 18;
         this.glowY = this.rgbY + this.slH + 8;
 
-        int contentH = (this.glowY + 22 + 10) - this.bodyY;
+        this.layY = this.glowY + 34;
+        this.thirdW = (iw - 10) / 3;
+        this.halfW = (iw - 6) / 2;
+        this.row1Y = this.layY + 12;
+        this.row2Y = this.row1Y + 27;
+        this.offY = this.row2Y + 27;
+
+        int contentH = (this.offY + 2 * 31 + 10) - this.bodyY;
         this.maxScroll = Math.max(0.0, contentH - this.bodyH);
-        this.scroll = Math.min(this.scroll, this.maxScroll);
+        this.scroll = Math.max(0.0, Math.min(this.maxScroll, this.scroll));
         syncHex();
     }
 
     private void syncHex() { this.hexLabel = String.format(Locale.ROOT, "#%06X", LiteConfig.get().themeAccent & 0xFFFFFF); }
     private void applyLive() { LiteConfig c = LiteConfig.get(); PolyUI.applyTheme(c.themeAccent, c.themeBg, c.themeBackdropGlow); syncHex(); }
     private int rgbX(int ch) { return this.panelX + 12 + ch * (this.rgbW + this.rgbGap); }
-    private void setChannelFromMouse(int ch, double mx) {
-        int sx = rgbX(ch);
-        double t = Math.max(0.0, Math.min(1.0, (mx - (sx + 8)) / Math.max(1.0, this.rgbW - 16)));
-        int v = (int) Math.round(t * 255.0);
-        LiteConfig c = LiteConfig.get();
-        int r = (c.themeAccent >>> 16) & 0xFF, g = (c.themeAccent >>> 8) & 0xFF, b = c.themeAccent & 0xFF;
-        if (ch == 0) r = v; else if (ch == 1) g = v; else b = v;
-        c.themeAccent = (r << 16) | (g << 8) | b;
-        applyLive();
-    }
+    private int offX(int col) { return this.panelX + 12 + col * (this.halfW + 6); }
     private static boolean hit(double mx, double my, int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
+
+    private void setDragValue(int id, double mx) {
+        LiteConfig c = LiteConfig.get();
+        if (id < 3) {
+            int sx = rgbX(id);
+            int v = (int) Math.round(clamp01((mx - (sx + 8)) / Math.max(1.0, this.rgbW - 16)) * 255.0);
+            int r = (c.themeAccent >>> 16) & 0xFF, g = (c.themeAccent >>> 8) & 0xFF, b = c.themeAccent & 0xFF;
+            if (id == 0) r = v; else if (id == 1) g = v; else b = v;
+            c.themeAccent = (r << 16) | (g << 8) | b;
+            applyLive();
+            return;
+        }
+        int col = (id - 3) % 2;
+        int sx = offX(col);
+        double t = clamp01((mx - (sx + 8)) / Math.max(1.0, this.halfW - 16));
+        if (id == 3) c.titleSkinOffsetX = (int) Math.round(-120 + t * 240);
+        else if (id == 4) c.titleSkinOffsetY = (int) Math.round(-80 + t * 160);
+        else if (id == 5) c.titleQpOffsetX = (int) Math.round(-120 + t * 240);
+        else if (id == 6) c.titleQpOffsetY = (int) Math.round(-80 + t * 160);
+    }
+
+    private static double clamp01(double v) { return Math.max(0.0, Math.min(1.0, v)); }
 
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float d) {}
 
@@ -121,18 +141,7 @@ public class LiteThemeScreen extends Screen {
 
         g.text(this.font, "Custom Accent RGB", ix, this.rgbY - 11 - so, PolyUI.TEXT_MUTED, true);
         int[] vals = {(cfg.themeAccent >>> 16) & 0xFF, (cfg.themeAccent >>> 8) & 0xFF, cfg.themeAccent & 0xFF};
-        for (int i = 0; i < 3; i++) {
-            int sx = rgbX(i), sy = this.rgbY - so;
-            PolyUI.drawCard(g, sx, sy, this.rgbW, this.slH, 6, PolyUI.CARD_BG, this.dragCh == i ? CH_COLS[i] : PolyUI.BORDER, PolyUI.SHEEN, false);
-            g.text(this.font, CH_NAMES[i], sx + 8, sy + 5, PolyUI.TEXT_PRIMARY, false);
-            String vt = String.valueOf(vals[i]);
-            g.text(this.font, vt, sx + this.rgbW - this.font.width(vt) - 8, sy + 5, CH_COLS[i], false);
-            int tx = sx + 8, tw = this.rgbW - 16, ty = sy + 19;
-            PolyUI.roundedFill(g, tx, ty, tw, 4, 2, PolyUI.INPUT_BG);
-            int fw = vals[i] == 0 ? 0 : Math.max(4, (tw * vals[i]) / 255);
-            if (fw > 0) PolyUI.roundedFill(g, tx, ty, fw, 4, 2, CH_COLS[i]);
-            PolyUI.roundedFill(g, Math.max(tx, Math.min(tx + tw - 6, tx + fw - 3)), ty - 2, 6, 8, 3, PolyUI.TEXT_PRIMARY);
-        }
+        for (int i = 0; i < 3; i++) drawBar(g, rgbX(i), this.rgbY - so, this.rgbW, this.slH, CH_NAMES[i], String.valueOf(vals[i]), vals[i] / 255.0, CH_COLS[i], this.dragId == i);
 
         int gy = this.glowY - so;
         boolean on = cfg.themeBackdropGlow, gh = hit(mx, my, ix, gy, iw, 22);
@@ -143,31 +152,86 @@ public class LiteThemeScreen extends Screen {
         PolyUI.roundedFill(g, swX, swY, 24, 12, 6, PolyUI.lerpColor(PolyUI.INPUT_BG, PolyUI.ACCENT, this.glowKnob));
         PolyUI.roundedOutline(g, swX, swY, 24, 12, 6, on ? PolyUI.ACCENT : PolyUI.BORDER_HOVER);
         PolyUI.roundedFill(g, swX + 2 + Math.round(this.glowKnob * 12.0f), swY + 2, 8, 8, 4, on ? (PolyUI.isLightColor(PolyUI.ACCENT) ? 0xFF0A0D14 : PolyUI.TEXT_PRIMARY) : PolyUI.TEXT_MUTED);
-        g.text(this.font, "Ambient Backdrop Glow (live preview across client)", ix + 8, gy + 7, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, false);
+        g.text(this.font, "Ambient Backdrop Glow (scroll down for Title Layout)", ix + 8, gy + 7, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, false);
+
+        g.text(this.font, "Title Screen Layout", ix, this.layY - so, PolyUI.ACCENT_HOVER, true);
+        int r1 = this.row1Y - so, r2 = this.row2Y - so;
+        drawToggleChip(g, ix, r1, this.thirdW, 22, "Skin Preview", cfg.titleShowSkin, mx, my, PolyUI.GREEN);
+        drawToggleChip(g, ix + this.thirdW + 5, r1, this.thirdW, 22, "Quickplay", cfg.titleShowQuickplay, mx, my, PolyUI.SKY);
+        drawCycleChip(g, ix + (this.thirdW + 5) * 2, r1, iw - (this.thirdW + 5) * 2, 22, "Bar: " + (cfg.titleSidebarRight ? "Right" : "Left"), PolyUI.VIOLET, mx, my);
+        drawCycleChip(g, ix, r2, this.halfW, 22, "Skin Side: " + SKIN_POS[Math.floorMod(cfg.titleSkinPos, 3)], PolyUI.GREEN, mx, my);
+        drawCycleChip(g, ix + this.halfW + 6, r2, iw - this.halfW - 6, 22, "Accounts: " + BAR_POS[Math.floorMod(cfg.titleTopBarPos, 4)], PolyUI.AMBER, mx, my);
+
+        int o1 = this.offY - so, o2 = o1 + 31;
+        drawBar(g, offX(0), o1, this.halfW, 26, "Skin X", fmtOff(cfg.titleSkinOffsetX), (cfg.titleSkinOffsetX + 120) / 240.0, PolyUI.GREEN, this.dragId == 3);
+        drawBar(g, offX(1), o1, this.halfW, 26, "Skin Y", fmtOff(cfg.titleSkinOffsetY), (cfg.titleSkinOffsetY + 80) / 160.0, PolyUI.GREEN, this.dragId == 4);
+        drawBar(g, offX(0), o2, this.halfW, 26, "Quickplay X", fmtOff(cfg.titleQpOffsetX), (cfg.titleQpOffsetX + 120) / 240.0, PolyUI.SKY, this.dragId == 5);
+        drawBar(g, offX(1), o2, this.halfW, 26, "Quickplay Y", fmtOff(cfg.titleQpOffsetY), (cfg.titleQpOffsetY + 80) / 160.0, PolyUI.SKY, this.dragId == 6);
 
         g.disableScissor();
         PolyUI.drawScrollbar(g, this.panelX + this.panelW - 6, this.bodyY + 6, this.bodyY + this.bodyH - 6, this.scroll, this.maxScroll, this.bodyH + (int) this.maxScroll);
         super.extractRenderState(g, mx, my, d);
     }
 
+    private void drawBar(GuiGraphicsExtractor g, int x, int y, int w, int h, String lbl, String vt, double norm, int col, boolean active) {
+        PolyUI.drawCard(g, x, y, w, h, 6, PolyUI.CARD_BG, active ? col : PolyUI.BORDER, PolyUI.SHEEN, false);
+        g.text(this.font, lbl, x + 8, y + 4, PolyUI.TEXT_PRIMARY, false);
+        g.text(this.font, vt, x + w - this.font.width(vt) - 8, y + 4, col, false);
+        int tx = x + 8, tw = w - 16, ty = y + h - 8;
+        PolyUI.roundedFill(g, tx, ty, tw, 4, 2, PolyUI.INPUT_BG);
+        int fw = norm <= 0.004 ? 0 : Math.max(4, (int) Math.round(tw * norm));
+        if (fw > 0) PolyUI.roundedFill(g, tx, ty, fw, 4, 2, col);
+        PolyUI.roundedFill(g, Math.max(tx, Math.min(tx + tw - 6, tx + fw - 3)), ty - 2, 6, 8, 3, PolyUI.TEXT_PRIMARY);
+    }
+
+    private void drawToggleChip(GuiGraphicsExtractor g, int x, int y, int w, int h, String lbl, boolean on, int mx, int my, int col) {
+        boolean hov = hit(mx, my, x, y, w, h);
+        PolyUI.drawCard(g, x, y, w, h, 6, on ? PolyUI.withAlpha(col, 0x26) : (hov ? PolyUI.CARD_HOVER : PolyUI.CARD_BG), on ? col : (hov ? PolyUI.BORDER_HOVER : PolyUI.BORDER), PolyUI.SHEEN, false);
+        PolyUI.drawGlowDot(g, x + 8, y + 8, on ? col : PolyUI.TEXT_DIM);
+        g.text(this.font, this.font.plainSubstrByWidth(lbl, w - 22), x + 18, y + 7, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, on);
+    }
+
+    private void drawCycleChip(GuiGraphicsExtractor g, int x, int y, int w, int h, String lbl, int col, int mx, int my) {
+        boolean hov = hit(mx, my, x, y, w, h);
+        PolyUI.drawCard(g, x, y, w, h, 6, hov ? PolyUI.CARD_HOVER : PolyUI.CARD_BG, hov ? col : PolyUI.BORDER, PolyUI.SHEEN, false);
+        g.centeredText(this.font, this.font.plainSubstrByWidth(lbl, w - 10), x + w / 2, y + 7, hov ? PolyUI.TEXT_PRIMARY : col);
+    }
+
+    private static String fmtOff(int v) { return v > 0 ? "+" + v : String.valueOf(v); }
+
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         if (e.button() != 0) return super.mouseClicked(e, dbl);
-        double mx = e.x(), my = e.y(); int so = (int) this.scroll;
-        LiteConfig cfg = LiteConfig.get();
+        double mx = e.x(), my = e.y(); int so = (int) this.scroll; LiteConfig cfg = LiteConfig.get();
         if (this.btnDone.hit(mx, my)) { onClose(); return true; }
-        if (this.btnReset.hit(mx, my)) { cfg.themeAccent = 0x3B6FF5; cfg.themeBg = 0x0A0D14; cfg.themeBackdropGlow = true; applyLive(); LiteConfig.save(); return true; }
+        if (this.btnReset.hit(mx, my)) {
+            cfg.themeAccent = 0x3B6FF5; cfg.themeBg = 0x0A0D14; cfg.themeBackdropGlow = true;
+            cfg.titleShowSkin = true; cfg.titleShowQuickplay = true; cfg.titleSidebarRight = false;
+            cfg.titleSkinPos = 2; cfg.titleTopBarPos = 0;
+            cfg.titleSkinOffsetX = 0; cfg.titleSkinOffsetY = 0; cfg.titleQpOffsetX = 0; cfg.titleQpOffsetY = 0;
+            applyLive(); LiteConfig.save(); return true;
+        }
         if (my < this.bodyY || my >= this.bodyY + this.bodyH) return false;
         int ix = this.panelX + 12, iw = this.panelW - 24;
         for (int i = 0; i < ACC_COLS.length; i++) if (hit(mx, my, ix + (i % 4) * (this.accW + this.accGap), this.accY + (i / 4) * 24 - so, this.accW, 20)) { cfg.themeAccent = ACC_COLS[i]; applyLive(); LiteConfig.save(); return true; }
         for (int i = 0; i < BG_COLS.length; i++) if (hit(mx, my, ix + (i % 3) * (this.bgW + this.bgGap), this.bgY + (i / 3) * 24 - so, this.bgW, 20)) { cfg.themeBg = BG_COLS[i]; applyLive(); LiteConfig.save(); return true; }
-        for (int i = 0; i < 3; i++) if (hit(mx, my, rgbX(i), this.rgbY - so, this.rgbW, this.slH)) { this.dragCh = i; setChannelFromMouse(i, mx); return true; }
+        for (int i = 0; i < 3; i++) if (hit(mx, my, rgbX(i), this.rgbY - so, this.rgbW, this.slH)) { this.dragId = i; setDragValue(i, mx); return true; }
         if (hit(mx, my, ix, this.glowY - so, iw, 22)) { cfg.themeBackdropGlow = !cfg.themeBackdropGlow; applyLive(); LiteConfig.save(); return true; }
+        int r1 = this.row1Y - so, r2 = this.row2Y - so, o1 = this.offY - so, o2 = o1 + 31;
+        if (hit(mx, my, ix, r1, this.thirdW, 22)) { cfg.titleShowSkin = !cfg.titleShowSkin; LiteConfig.save(); return true; }
+        if (hit(mx, my, ix + this.thirdW + 5, r1, this.thirdW, 22)) { cfg.titleShowQuickplay = !cfg.titleShowQuickplay; LiteConfig.save(); return true; }
+        if (hit(mx, my, ix + (this.thirdW + 5) * 2, r1, iw - (this.thirdW + 5) * 2, 22)) { cfg.titleSidebarRight = !cfg.titleSidebarRight; LiteConfig.save(); return true; }
+        if (hit(mx, my, ix, r2, this.halfW, 22)) { cfg.titleSkinPos = (cfg.titleSkinPos + 1) % 3; LiteConfig.save(); return true; }
+        if (hit(mx, my, ix + this.halfW + 6, r2, iw - this.halfW - 6, 22)) { cfg.titleTopBarPos = (cfg.titleTopBarPos + 1) % 4; LiteConfig.save(); return true; }
+        if (hit(mx, my, offX(0), o1, this.halfW, 26)) { this.dragId = 3; setDragValue(3, mx); return true; }
+        if (hit(mx, my, offX(1), o1, this.halfW, 26)) { this.dragId = 4; setDragValue(4, mx); return true; }
+        if (hit(mx, my, offX(0), o2, this.halfW, 26)) { this.dragId = 5; setDragValue(5, mx); return true; }
+        if (hit(mx, my, offX(1), o2, this.halfW, 26)) { this.dragId = 6; setDragValue(6, mx); return true; }
         return super.mouseClicked(e, dbl);
     }
 
-    @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) { if (this.dragCh >= 0 && e.button() == 0) { setChannelFromMouse(this.dragCh, e.x()); return true; } return super.mouseDragged(e, dx, dy); }
-    @Override public boolean mouseReleased(MouseButtonEvent e) { if (this.dragCh >= 0) { this.dragCh = -1; LiteConfig.save(); return true; } return super.mouseReleased(e); }
-    @Override public boolean mouseScrolled(double mx, double my, double sx, double sy) { if (this.maxScroll > 0.0) { this.scroll = Math.max(0.0, Math.min(this.maxScroll, this.scroll - sy * 20.0)); return true; } return super.mouseScrolled(mx, my, sx, sy); }
+    @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) { if (this.dragId >= 0 && e.button() == 0) { setDragValue(this.dragId, e.x()); return true; } return super.mouseDragged(e, dx, dy); }
+    @Override public boolean mouseReleased(MouseButtonEvent e) { if (this.dragId >= 0) { this.dragId = -1; LiteConfig.save(); return true; } return super.mouseReleased(e); }
+    @Override public boolean mouseScrolled(double mx, double my, double sx, double sy) { if (this.maxScroll > 0.0) { this.scroll = Math.max(0.0, Math.min(this.maxScroll, this.scroll - sy * 22.0)); return true; } return super.mouseScrolled(mx, my, sx, sy); }
     @Override public boolean keyPressed(KeyEvent e) { if (e.key() == GLFW.GLFW_KEY_ESCAPE) { onClose(); return true; } return super.keyPressed(e); }
     @Override public void onClose() { LiteConfig.save(); this.minecraft.gui.setScreen(this.parent); }
 }

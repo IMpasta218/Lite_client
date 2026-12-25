@@ -56,13 +56,14 @@ public class OneMenuScreen extends Screen {
     private final PolyUI.Btn btnHudAlpha = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnHudDrag = new PolyUI.Btn("Drag Layout", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnZoomFov = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnPhotoRes = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnChatLimit = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnClearChat = new PolyUI.Btn("Clear Chat Now", PolyUI.Btn.DANGER_STYLE);
     private final PolyUI.Btn btnSaveProfile = new PolyUI.Btn("+ Save", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnAccounts = new PolyUI.Btn("Account Switcher", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnRefreshSkins = new PolyUI.Btn("Refresh Ely.by Skins", PolyUI.Btn.GHOST);
 
-    private static final String[] TAB_LABELS = {"Mods", "HUD (" + LiteHudRenderer.MODULES.size() + ")", "Packs & QoL", "Overlays & Chat", "Profiles", "Client & UI"};
+    private static final String[] TAB_LABELS = {"Mods", "HUD", "Packs & QoL", "Overlays & Chat", "Profiles", "Client & UI"};
     private static final int[] TAB_COLORS = {PolyUI.ACCENT_HOVER, PolyUI.SKY, PolyUI.AMBER, PolyUI.VIOLET, PolyUI.GREEN, PolyUI.ACCENT_HOVER};
     private final int[] tabY = new int[6];
     private final float[] tabHover = new float[6];
@@ -73,6 +74,7 @@ public class OneMenuScreen extends Screen {
 
     @Override
     protected void init() {
+        TAB_LABELS[1] = "HUD (" + LiteHudRenderer.MODULES.size() + ")";
         this.boxW = Math.min(580, this.width - 18); this.boxH = Math.min(346, this.height - 18);
         this.boxX = (this.width - this.boxW) / 2; this.boxY = (this.height - this.boxH) / 2;
         this.sidebarW = this.boxW >= 430 ? 128 : 98;
@@ -136,6 +138,11 @@ public class OneMenuScreen extends Screen {
         this.toggleSlots.add(new ToggleSlot(this.cx, qy + 29, half, 24, "Hide Potion Swirls", PolyUI.VIOLET, () -> cfg.hidePotionSwirls, () -> { cfg.hidePotionSwirls = !cfg.hidePotionSwirls; LiteConfig.save(); }));
         this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 29, this.cw - half - 8, 24, "Toggle Sprint", PolyUI.GREEN, () -> cfg.toggleSprint, () -> { cfg.toggleSprint = !cfg.toggleSprint; LiteConfig.save(); }));
         this.toggleSlots.add(new ToggleSlot(this.cx, qy + 58, this.cw, 24, "Compact Durability Tooltip", PolyUI.ACCENT_HOVER, () -> cfg.compactDurabilityTooltip, () -> { cfg.compactDurabilityTooltip = !cfg.compactDurabilityTooltip; LiteConfig.save(); }));
+        int py = qy + 100;
+        this.toggleSlots.add(new ToggleSlot(this.cx, py, half, 22, "Photo FX (Bloom)", PolyUI.AMBER, () -> cfg.photoFxEnabled, () -> { cfg.photoFxEnabled = !cfg.photoFxEnabled; LiteConfig.save(); }));
+        setRect(this.btnPhotoRes, this.cx + half + 8, py, this.cw - half - 8, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, py + 26, half, 22, "Hide HUD in Photo", PolyUI.SKY, () -> cfg.photoHideHud, () -> { cfg.photoHideHud = !cfg.photoHideHud; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, py + 26, this.cw - half - 8, 22, "Enhance Vanilla F2", PolyUI.GREEN, () -> cfg.photoHookF2, () -> { cfg.photoHookF2 = !cfg.photoHookF2; LiteConfig.save(); }));
     }
 
     private void initOverlaysTab(LiteConfig cfg) {
@@ -154,7 +161,8 @@ public class OneMenuScreen extends Screen {
         this.bind2Box.setResponder(v -> { cfg.chatBind2 = v == null ? "" : v; LiteConfig.save(); });
         this.addRenderableWidget(this.bind2Box);
 
-        setRect(this.btnClearChat, this.cx, this.b1Y + 30, this.cw, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 30, half, 22, "Compact Chat", PolyUI.GREEN, () -> cfg.compactChat, () -> { cfg.compactChat = !cfg.compactChat; LiteConfig.save(); }));
+        setRect(this.btnClearChat, this.cx + half + 8, this.b1Y + 30, this.cw - half - 8, 22);
     }
 
     private void initProfilesTab() {
@@ -393,6 +401,9 @@ public class OneMenuScreen extends Screen {
         for (ToggleSlot t : this.toggleSlots) drawToggle(g, t, mx, my, dt);
         this.btnZoomFov.draw(g, this.font, mx, my, true, dt);
         g.centeredText(this.font, "Zoom FOV: " + Math.round(cfg.zoomFovMultiplier * 100f) + "%", this.btnZoomFov.x + this.btnZoomFov.w / 2, this.btnZoomFov.y + 8, PolyUI.ACCENT_HOVER);
+        g.text(this.font, "Photo Studio (F9 Key)", this.cx, this.cy + 174, PolyUI.AMBER, true);
+        this.btnPhotoRes.draw(g, this.font, mx, my, true, dt);
+        g.centeredText(this.font, "Res: " + com.liteclient.hud.LitePhotoMode.resName(cfg.photoResMode), this.btnPhotoRes.x + this.btnPhotoRes.w / 2, this.btnPhotoRes.y + 7, PolyUI.SKY);
     }
 
     private void renderOverlaysTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
@@ -499,6 +510,7 @@ public class OneMenuScreen extends Screen {
             if (this.btnNext.enabled && this.btnNext.hit(mx, my)) { this.hudPage++; rebuildHudSlots(cfg); return true; }
         } else if (this.currentTab == Tab.PACKS) {
             if (this.btnZoomFov.hit(mx, my)) { cfg.zoomFovMultiplier = cfg.zoomFovMultiplier <= 0.16f ? 0.50f : (cfg.zoomFovMultiplier - 0.10f); LiteConfig.save(); return true; }
+            if (this.btnPhotoRes.hit(mx, my)) { cfg.photoResMode = (cfg.photoResMode + 1) % 4; LiteConfig.save(); return true; }
         } else if (this.currentTab == Tab.OVERLAYS) {
             if (hit(mx, my, this.cx, this.fireY, this.cw, this.ovSlH)) { this.dragOverlay = 0; setOverlayFromMouse(0, mx); return true; }
             if (hit(mx, my, this.cx, this.shieldY, this.cw, this.ovSlH)) { this.dragOverlay = 1; setOverlayFromMouse(1, mx); return true; }

@@ -43,9 +43,24 @@ public class LiteConfig {
     public float lowShieldOffset = 0.0f;
     public int chatHistoryLimit = 1000;
     public boolean chatPolyStyle = true;
+    public boolean compactChat = true;
+    public int photoResMode = 2; // 0=Native, 1=2K, 2=4K, 3=8K
+    public boolean photoFxEnabled = true;
+    public boolean photoHideHud = true;
+    public boolean photoHookF2 = false;
+    public int compactChatWindow = 12;
     public String chatBind1 = "gg";
     public String chatBind2 = "/hub";
     public String activeProfile = "Default";
+    public boolean titleShowSkin = true;
+    public boolean titleShowQuickplay = true;
+    public boolean titleSidebarRight = false;
+    public int titleSkinPos = 2;
+    public int titleTopBarPos = 0;
+    public int titleSkinOffsetX = 0;
+    public int titleSkinOffsetY = 0;
+    public int titleQpOffsetX = 0;
+    public int titleQpOffsetY = 0;
     public Map<String, HudWidgetConfig> hudWidgets = new LinkedHashMap<>();
 
     public static LiteConfig get() { return INSTANCE; }

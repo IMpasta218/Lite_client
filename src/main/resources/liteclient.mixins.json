@@ -21,7 +21,8 @@
     "ScreenEffectRendererMixin",
     "ItemInHandRendererMixin",
     "ChatComponentMixin",
-    "ChatPlusMixin"
+    "ChatPlusMixin",
+    "ScreenshotMixin"
   ],
   "injectors": {
     "defaultRequire": 1

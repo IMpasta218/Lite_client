@@ -64,8 +64,8 @@ public class LiteTitleScreen extends Screen {
         LiteConfig cfg = LiteConfig.get();
         this.pad = Math.max(10, Math.min(14, this.width / 50));
 
-        // Floating left sidebar
-        this.railX = this.pad;
+        // Floating sidebar (Left or Right from Title Layout settings)
+        this.railX = cfg.titleSidebarRight ? (this.width - this.pad - this.railW) : this.pad;
         this.railY = this.pad;
         this.railH = Math.max(120, this.height - this.pad * 2);
         this.railW = this.width >= 520 ? 160 : (this.width >= 400 ? 132 : 112);
@@ -86,9 +86,9 @@ public class LiteTitleScreen extends Screen {
         setRect(this.btnQuit, btnX, this.railY + this.railH - btnH - 10, btnW, btnH);
         setRect(this.btnVanillaUi, btnX, this.btnQuit.y - 24, btnW, 19);
 
-        // Top-right pills (clamped inside right area so they never clip)
-        int rightLeft = this.railX + this.railW + 10;
-        int rightLimit = this.width - this.pad;
+        // Open main area opposite the sidebar
+        int rightLeft = cfg.titleSidebarRight ? this.pad : (this.railX + this.railW + 10);
+        int rightLimit = cfg.titleSidebarRight ? (this.railX - 10) : (this.width - this.pad);
         int availTopW = Math.max(120, rightLimit - rightLeft);
         int gap = 6;
 
@@ -102,29 +102,36 @@ public class LiteTitleScreen extends Screen {
             case OFFLINE -> PolyUI.AMBER;
         };
 
-        this.fH = 24;
-        this.pH = 24;
-        this.fY = this.pad;
-        this.pY = this.pad;
+        int barPos = Math.floorMod(cfg.titleTopBarPos, 4);
+        boolean barTop = barPos < 2, barLeft = (barPos == 1 || barPos == 3);
+        this.fH = 24; this.pH = 24;
+        this.fY = barTop ? this.pad : (this.height - this.pad - this.fH);
+        this.pY = this.fY;
         this.fW = Math.min(Math.max(72, this.font.width(this.fLabel) + 24), availTopW / 2 - gap);
         int maxPW = Math.max(84, availTopW - this.fW - gap);
         this.pW = Math.min(maxPW, Math.max(100, this.font.width(this.pillLabel) + 26));
-        this.pX = rightLimit - this.pW;
-        this.fX = Math.max(rightLeft, this.pX - gap - this.fW);
-        this.topBarBottom = this.pad + this.pH;
+        if (barLeft) { this.fX = rightLeft; this.pX = Math.min(rightLimit - this.pW, this.fX + this.fW + gap); }
+        else { this.pX = rightLimit - this.pW; this.fX = Math.max(rightLeft, this.pX - gap - this.fW); }
+        this.topBarBottom = barTop ? (this.pad + this.pH) : this.pad;
+        int areaBot = barTop ? (this.height - this.pad) : (this.fY - 10);
 
         // Player preview card (strictly clamped inside window & below top bar)
         int mainRight = rightLimit;
-        this.showSkinCard = !cfg.lowSpecMode && (rightLimit - rightLeft) >= 270 && (this.height - this.topBarBottom - this.pad) >= 136;
+        int mainLeft = rightLeft;
+        this.showSkinCard = cfg.titleShowSkin && !cfg.lowSpecMode && (rightLimit - rightLeft) >= 220 && (areaBot - this.topBarBottom) >= 132;
         if (this.showSkinCard) {
-            this.skinCardH = Math.min(168, Math.max(124, this.height - this.topBarBottom - this.pad - 16));
+            this.skinCardH = Math.min(168, Math.max(124, areaBot - this.topBarBottom - 16));
             int widgetH = Math.max(76, this.skinCardH - 42);
             int widgetW = Math.min(82, (int) (widgetH * 0.63f));
             this.skinCardW = Math.max(104, Math.min(126, widgetW + 32));
-            this.skinCardX = rightLimit - this.skinCardW;
-            int spaceH = this.height - this.pad - (this.topBarBottom + 10);
-            this.skinCardY = this.topBarBottom + 10 + Math.max(0, (spaceH - this.skinCardH) / 2);
-            mainRight = this.skinCardX - 12;
+            int sp = Math.floorMod(cfg.titleSkinPos, 3);
+            int baseSX = sp == 0 ? rightLeft : (sp == 1 ? (rightLeft + (rightLimit - rightLeft - this.skinCardW) / 2) : (rightLimit - this.skinCardW));
+            this.skinCardX = Math.max(rightLeft, Math.min(rightLimit - this.skinCardW, baseSX + cfg.titleSkinOffsetX));
+            int spaceH = areaBot - (this.topBarBottom + 10);
+            int baseSY = this.topBarBottom + 10 + Math.max(0, (spaceH - this.skinCardH) / 2);
+            this.skinCardY = Math.max(this.topBarBottom + 6, Math.min(areaBot - this.skinCardH, baseSY + cfg.titleSkinOffsetY));
+            if (sp == 2) mainRight = Math.max(rightLeft + 120, this.skinCardX - 12);
+            else if (sp == 0) mainLeft = Math.min(rightLimit - 120, this.skinCardX + this.skinCardW + 12);
 
             String curName = this.minecraft.getUser().getName();
             Supplier<PlayerSkin> officialLookup = this.minecraft.getSkinManager().createLookup(new GameProfile(AccountManager.getCurrentUuid(), curName), false);
@@ -141,13 +148,15 @@ public class LiteTitleScreen extends Screen {
         }
 
         // Quickplay card centered cleanly between sidebar and skin card
-        int qpAvailW = Math.max(116, mainRight - rightLeft);
-        this.qpCenterX = rightLeft + qpAvailW / 2;
+        int qpAvailW = Math.max(116, mainRight - mainLeft);
         this.qpCardW = Math.min(228, qpAvailW - 4);
         this.qpCardH = 98;
-        this.qpCardX = this.qpCenterX - this.qpCardW / 2;
-        int spaceH = this.height - this.pad - (this.topBarBottom + 10);
-        this.qpCardY = this.topBarBottom + 10 + Math.max(0, (spaceH - this.qpCardH) / 2);
+        int baseQX = mainLeft + (qpAvailW - this.qpCardW) / 2;
+        this.qpCardX = Math.max(rightLeft, Math.min(rightLimit - this.qpCardW, baseQX + cfg.titleQpOffsetX));
+        this.qpCenterX = this.qpCardX + this.qpCardW / 2;
+        int spaceH = areaBot - (this.topBarBottom + 10);
+        int baseQY = this.topBarBottom + 10 + Math.max(0, (spaceH - this.qpCardH) / 2);
+        this.qpCardY = Math.max(this.topBarBottom + 6, Math.min(areaBot - this.qpCardH, baseQY + cfg.titleQpOffsetY));
 
         this.inputW = this.qpCardW - 24;
         this.inputH = 22;
@@ -161,11 +170,12 @@ public class LiteTitleScreen extends Screen {
         this.quickPlayBox.setTextColor(PolyUI.TEXT_PRIMARY);
         this.quickPlayBox.setHint(Component.literal("play.example.com"));
         this.quickPlayBox.setValue(prevIp == null ? "" : prevIp);
+        this.quickPlayBox.setVisible(cfg.titleShowQuickplay);
         this.addRenderableWidget(this.quickPlayBox);
 
         setRect(this.btnQuick, this.inputX, this.inputY + this.inputH + 8, this.inputW, 24);
         String skyTxt = "Sky: " + LitePanoramaManager.getCurrentName();
-        this.skyW = this.font.width(skyTxt) + 14; this.skyX = this.width - this.pad - this.skyW; this.skyY = this.height - this.pad - 18;
+        this.skyW = this.font.width(skyTxt) + 14; this.skyX = cfg.titleSidebarRight ? this.pad : (this.width - this.pad - this.skyW); this.skyY = barTop ? (this.height - this.pad - 18) : (this.fY - 22);
     }
 
     private static void setRect(PolyUI.Btn b, int x, int y, int w, int h) {
@@ -235,7 +245,6 @@ public class LiteTitleScreen extends Screen {
         g.fill(this.railX + 12, this.railY + 42, this.railX + this.railW - 12, this.railY + 43, PolyUI.BORDER);
 
         for (int i = 0; i < 6; i++) this.allBtns[i].draw(g, this.font, mouseX, mouseY, true, dt);
-        this.btnVanillaUi.draw(g, this.font, mouseX, mouseY, true, dt);
 
         // Top-right rounded pills (Friends & Account)
         float fTgt = hit(mouseX, mouseY, this.fX, this.fY, this.fW, this.fH) ? 1.0f : 0.0f;
@@ -255,6 +264,7 @@ public class LiteTitleScreen extends Screen {
         g.text(this.font, this.font.plainSubstrByWidth(this.pillLabel, this.pW - 24), this.pX + 18, this.pY + (this.pH - 8) / 2, PolyUI.TEXT_PRIMARY, false);
 
         // Quickplay rounded card
+        if (cfg.titleShowQuickplay) {
         PolyUI.drawCard(g, this.qpCardX, this.qpCardY, this.qpCardW, this.qpCardH, 8, PolyUI.SURFACE, PolyUI.BORDER, PolyUI.SHEEN, !cfg.lowSpecMode);
         String qpTitle = "QUICKPLAY";
         int qpTitleW = this.font.width(qpTitle);
@@ -264,6 +274,7 @@ public class LiteTitleScreen extends Screen {
         boolean qpFocused = this.quickPlayBox != null && this.quickPlayBox.isFocused();
         PolyUI.drawCard(g, this.inputX, this.inputY, this.inputW, this.inputH, 6, PolyUI.INPUT_BG, qpFocused ? PolyUI.ACCENT : PolyUI.BORDER, 0, false);
         this.btnQuick.draw(g, this.font, mouseX, mouseY, true, dt);
+        }
 
         // Floating player skin directly on the panorama with soft ground shadow
         if (this.showSkinCard) {
@@ -300,7 +311,7 @@ public class LiteTitleScreen extends Screen {
         if (this.btnOptions.hit(mx, my)) { this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options, false)); return true; }
         if (this.btnVanillaUi.hit(mx, my)) { bypassTitleRedirect = true; this.minecraft.gui.setScreen(new net.minecraft.client.gui.screens.TitleScreen()); return true; }
         if (this.btnQuit.hit(mx, my)) { this.minecraft.stop(); return true; }
-        if (this.btnQuick.hit(mx, my)) { quickConnect(); return true; }
+        if (LiteConfig.get().titleShowQuickplay && this.btnQuick.hit(mx, my)) { quickConnect(); return true; }
         if (hit(mx, my, this.fX, this.fY, this.fW, this.fH)) { this.minecraft.gui.setScreen(new FriendsScreen(this)); return true; }
         if (!LiteConfig.get().lowSpecMode && hit(mx, my, this.skyX, this.skyY, this.skyW, 16)) { LitePanoramaManager.cycle(); this.minecraft.reloadResourcePacks(); return true; }
         if (hit(mx, my, this.pX, this.pY, this.pW, this.pH)) { this.minecraft.gui.setScreen(new AccountSwitcherScreen(this)); return true; }

@@ -14,7 +14,8 @@ public class CubeMapTextureMixin {
     @Inject(method = "loadContents", at = @At("HEAD"), cancellable = true)
     private void liteclient$customPanorama(ResourceManager manager, CallbackInfoReturnable<TextureContents> cir) {
         if (LitePanoramaManager.isCustomActive()) {
-            cir.setReturnValue(LitePanoramaManager.buildContents());
+            TextureContents tc = LitePanoramaManager.buildContents();
+            if (tc != null) cir.setReturnValue(tc);
         }
     }
 }
