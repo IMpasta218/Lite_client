@@ -31,6 +31,7 @@ public class LiteThemeScreen extends Screen {
     private long lastFrameNs = 0L;
     private String hexLabel = "#3B6FF5";
 
+    private final PolyUI.Btn btnRandom = new PolyUI.Btn("Random", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnReset = new PolyUI.Btn("Reset", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnDone = new PolyUI.Btn("Done", PolyUI.Btn.PRIMARY);
 
@@ -50,6 +51,7 @@ public class LiteThemeScreen extends Screen {
         this.bodyH = Math.max(100, this.height - 8 - this.bodyY);
         this.btnDone.x = this.panelX + this.panelW - 62; this.btnDone.y = this.headerY + 6; this.btnDone.w = 54; this.btnDone.h = 22;
         this.btnReset.x = this.btnDone.x - 58; this.btnReset.y = this.headerY + 6; this.btnReset.w = 52; this.btnReset.h = 22;
+        this.btnRandom.x = this.btnReset.x - 62; this.btnRandom.y = this.headerY + 6; this.btnRandom.w = 56; this.btnRandom.h = 22;
 
         int iw = this.panelW - 24;
         this.accW = (iw - this.accGap * 3) / 4; this.accY = this.bodyY + 20;
@@ -74,6 +76,40 @@ public class LiteThemeScreen extends Screen {
     private void applyLive() { LiteConfig c = LiteConfig.get(); PolyUI.applyTheme(c.themeAccent, c.themeBg, c.themeBackdropGlow); syncHex(); }
     private int rgbX(int ch) { return this.panelX + 12 + ch * (this.rgbW + this.rgbGap); }
     private int offX(int col) { return this.panelX + 12 + col * (this.halfW + 6); }
+    private void randomizeTheme() {
+        var rng = java.util.concurrent.ThreadLocalRandom.current();
+        float hue = rng.nextFloat();
+        float sat = 0.58f + rng.nextFloat() * 0.32f;
+        float val = 0.84f + rng.nextFloat() * 0.16f;
+        LiteConfig cfg = LiteConfig.get();
+        cfg.themeAccent = hsvRgb(hue, sat, val);
+        if (rng.nextInt(4) == 0) {
+            cfg.themeBg = rng.nextBoolean() ? 0x05060A : 0x0A0D14;
+        } else {
+            float bgHue = (hue + (rng.nextBoolean() ? 0.0f : 0.08f)) % 1.0f;
+            cfg.themeBg = hsvRgb(bgHue, 0.34f + rng.nextFloat() * 0.22f, 0.055f + rng.nextFloat() * 0.035f);
+        }
+        applyLive();
+        LiteConfig.save();
+    }
+
+    private static int hsvRgb(float h, float s, float v) {
+        float hh = (h - (float) Math.floor(h)) * 6.0f;
+        int f = (int) hh;
+        float rem = hh - f;
+        float p = v * (1.0f - s), q = v * (1.0f - rem * s), t = v * (1.0f - (1.0f - rem) * s);
+        float r, g, b;
+        switch (f) {
+            case 0 -> { r = v; g = t; b = p; }
+            case 1 -> { r = q; g = v; b = p; }
+            case 2 -> { r = p; g = v; b = t; }
+            case 3 -> { r = p; g = q; b = v; }
+            case 4 -> { r = t; g = p; b = v; }
+            default -> { r = v; g = p; b = q; }
+        }
+        return (Math.round(r * 255.0f) << 16) | (Math.round(g * 255.0f) << 8) | Math.round(b * 255.0f);
+    }
+
     private static boolean hit(double mx, double my, int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
 
     private void setDragValue(int id, double mx) {
@@ -113,7 +149,8 @@ public class LiteThemeScreen extends Screen {
         PolyUI.drawGlowDot(g, this.panelX + 12, this.headerY + 14, PolyUI.ACCENT);
         g.text(this.font, "Theme & Colors", this.panelX + 22, this.headerY + 13, PolyUI.TEXT_PRIMARY, true);
         int hx = this.panelX + 22 + this.font.width("Theme & Colors") + 8;
-        if (hx + 52 < this.btnReset.x - 6) PolyUI.drawPill(g, this.font, hx, this.headerY + 9, 16, this.hexLabel, PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x70));
+        if (hx + 52 < this.btnRandom.x - 6) PolyUI.drawPill(g, this.font, hx, this.headerY + 9, 16, this.hexLabel, PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x70));
+        this.btnRandom.draw(g, this.font, mx, my, true, dt);
         this.btnReset.draw(g, this.font, mx, my, true, dt);
         this.btnDone.draw(g, this.font, mx, my, true, dt);
 
@@ -203,6 +240,7 @@ public class LiteThemeScreen extends Screen {
         if (e.button() != 0) return super.mouseClicked(e, dbl);
         double mx = e.x(), my = e.y(); int so = (int) this.scroll; LiteConfig cfg = LiteConfig.get();
         if (this.btnDone.hit(mx, my)) { onClose(); return true; }
+        if (this.btnRandom.hit(mx, my)) { randomizeTheme(); return true; }
         if (this.btnReset.hit(mx, my)) {
             cfg.themeAccent = 0x3B6FF5; cfg.themeBg = 0x0A0D14; cfg.themeBackdropGlow = true;
             cfg.titleShowSkin = true; cfg.titleShowQuickplay = true; cfg.titleSidebarRight = false;

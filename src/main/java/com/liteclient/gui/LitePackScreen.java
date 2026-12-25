@@ -42,12 +42,14 @@ public class LitePackScreen extends Screen {
     private String currentFolder = "", query = "", statusMsg = "";
     private double leftScroll = 0.0, leftMax = 0.0, rightScroll = 0.0, rightMax = 0.0;
     private long lastFrameNs = 0L;
-    private boolean creatingFolder = false;
+    private boolean creatingFolder = false, needsReload = false;
+    public void markNeedsReload() { this.needsReload = true; }
 
     private EditBox searchBox, folderBox;
     private int panelX, panelW, headerY, searchY, crumbY, bodyY, bodyH, dockY, dockW, dockX;
     private int leftX, leftW, rightX, rightW, modalX, modalY, modalW, modalH;
 
+    private final PolyUI.Btn btnGetPacks = new PolyUI.Btn("+ Download", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnNewFolder = new PolyUI.Btn("+ Folder", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnVanilla = new PolyUI.Btn("Vanilla", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnCancel = new PolyUI.Btn("Cancel", PolyUI.Btn.GHOST);
@@ -76,6 +78,7 @@ public class LitePackScreen extends Screen {
 
         setRect(this.btnVanilla, this.panelX + this.panelW - 62, this.headerY + 8, 52, 22);
         setRect(this.btnNewFolder, this.btnVanilla.x - 68, this.headerY + 8, 62, 22);
+        setRect(this.btnGetPacks, this.btnNewFolder.x - 82, this.headerY + 8, 76, 22);
         this.dockW = Math.min(this.panelW, 240); this.dockX = (this.width - this.dockW) / 2;
         int bw = (this.dockW - 26) / 2;
         setRect(this.btnCancel, this.dockX + 10, this.dockY + 7, bw, 24);
@@ -96,7 +99,7 @@ public class LitePackScreen extends Screen {
         this.folderBox.setVisible(this.creatingFolder);
         this.addRenderableWidget(this.folderBox);
 
-        if (this.packIndex.isEmpty()) reloadPacks();
+        if (this.packIndex.isEmpty() || this.needsReload) { this.needsReload = false; reloadPacks(); }
         else rebuildAvailable();
     }
 
@@ -227,6 +230,7 @@ public class LitePackScreen extends Screen {
         PolyUI.drawCard(g, this.panelX, this.headerY, this.panelW, HEADER_H, 8, PolyUI.SURFACE, PolyUI.BORDER, PolyUI.SHEEN, !cfg.lowSpecMode);
         PolyUI.drawGlowDot(g, this.panelX + 12, this.headerY + 16, PolyUI.AMBER);
         g.text(this.font, "Resource Packs", this.panelX + 22, this.headerY + 15, PolyUI.TEXT_PRIMARY, true);
+        this.btnGetPacks.draw(g, this.font, mx, my, !this.creatingFolder, dt);
         this.btnNewFolder.draw(g, this.font, mx, my, !this.creatingFolder, dt);
         this.btnVanilla.draw(g, this.font, mx, my, !this.creatingFolder, dt);
 
@@ -318,6 +322,7 @@ public class LitePackScreen extends Screen {
         if (e.button() != 0) return false;
         if (this.btnCancel.hit(mx, my)) { onClose(); return true; }
         if (this.btnApply.hit(mx, my)) { applyAndClose(); return true; }
+        if (this.btnGetPacks.hit(mx, my)) { Path dest = this.currentFolder.isEmpty() ? this.rootDir : this.rootDir.resolve(this.currentFolder); this.minecraft.gui.setScreen(new LitePackBrowserScreen(this, dest, this.currentFolder)); return true; }
         if (this.btnNewFolder.hit(mx, my)) { setModal(true); return true; }
         if (this.btnVanilla.hit(mx, my)) { this.minecraft.gui.setScreen(new PackSelectionScreen(this.repo, r -> { this.options.updateResourcePacks(r); this.minecraft.gui.setScreen(this); }, this.rootDir, Component.translatable("resourcePack.title"))); return true; }
         if (hit(mx, my, this.panelX, this.crumbY, this.panelW / 2, 18) && !this.currentFolder.isEmpty()) {

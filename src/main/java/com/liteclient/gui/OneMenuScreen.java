@@ -1,6 +1,8 @@
 package com.liteclient.gui;
 
+import com.liteclient.compat.HotwireBridge;
 import com.liteclient.compat.ModMenuBridge;
+import com.liteclient.config.ModToggleManager;
 import com.liteclient.config.LiteConfig;
 import com.liteclient.config.ModConfigFiles;
 import com.liteclient.config.PackManager;
@@ -26,7 +28,7 @@ import java.util.Locale;
 
 public class OneMenuScreen extends Screen {
     public enum Tab { MODS, HUD, PACKS, OVERLAYS, PROFILES, CLIENT }
-    private record ModEntry(String id, String name, String version, String nameLower, String idLower, String glyph, boolean hasNative, List<Path> files) {}
+    private record ModEntry(String id, String name, String version, String nameLower, String idLower, String glyph, boolean hasNative, List<Path> files, boolean loadedNow, Path jarPath, boolean canToggle) {}
 
     private static final int HEADER_H = 38, MOD_ROW_H = 32, MOD_GAP = 5, HUD_ROW_H = 24, HUD_GAP = 5, PROF_ROW_H = 30, PROF_GAP = 5;
     private final Screen parent;
@@ -53,6 +55,8 @@ public class OneMenuScreen extends Screen {
     private final PolyUI.Btn btnPrev = new PolyUI.Btn("< Prev", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnNext = new PolyUI.Btn("Next >", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnLibs = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnGetMods = new PolyUI.Btn("+ Get Mods", PolyUI.Btn.PRIMARY);
+    private String modSwitchStatus = "";
     private final PolyUI.Btn btnHudAlpha = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnHudDrag = new PolyUI.Btn("Drag Layout", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnZoomFov = new PolyUI.Btn("", PolyUI.Btn.GHOST);
@@ -106,12 +110,13 @@ public class OneMenuScreen extends Screen {
     private void switchTab(Tab next) { if (this.currentTab != next) { this.currentTab = next; this.rebuildWidgets(); } }
 
     private void initModsTab() {
-        int libW = Math.min(92, this.cw / 3);
-        this.searchX = this.cx; this.searchY = this.cy; this.searchW = this.cw - libW - 6; this.searchH = 22;
-        this.activeSearchBox = makeInput(this.searchX + 20, this.searchY + 7, this.searchW - 26, 48, "Search installed mods...", this.modSearch);
+        int getW = 74, libW = 66;
+        this.searchX = this.cx; this.searchY = this.cy; this.searchW = Math.max(60, this.cw - libW - getW - 10); this.searchH = 22;
+        this.activeSearchBox = makeInput(this.searchX + 20, this.searchY + 7, this.searchW - 26, 48, "Search mods...", this.modSearch);
         this.activeSearchBox.setResponder(q -> { this.modSearch = q == null ? "" : q; this.modsPage = 0; filterMods(); rebuildModSlots(); });
         this.addRenderableWidget(this.activeSearchBox);
-        setRect(this.btnLibs, this.cx + this.cw - libW, this.cy, libW, 22);
+        setRect(this.btnLibs, this.searchX + this.searchW + 5, this.cy, libW, 22);
+        setRect(this.btnGetMods, this.btnLibs.x + libW + 5, this.cy, getW, 22);
         rebuildModSlots();
     }
 
@@ -214,10 +219,19 @@ public class OneMenuScreen extends Screen {
         for (ModContainer c : FabricLoader.getInstance().getAllMods()) {
             ModMetadata meta = c.getMetadata(); String id = meta.getId();
             String name = meta.getName() != null && !meta.getName().isEmpty() ? meta.getName() : id;
+            Path jar = ModToggleManager.findActiveJar(id);
+            boolean canTog = !ModToggleManager.isProtected(id) && (jar != null || HotwireBridge.isLiveSwitchable(id));
             this.allMods.add(new ModEntry(id, name, meta.getVersion().getFriendlyString(),
                     name.toLowerCase(Locale.ROOT), id.toLowerCase(Locale.ROOT),
                     String.valueOf(Character.toUpperCase(name.charAt(0))),
-                    ModMenuBridge.hasNativeScreen(id), id.equals("liteclient") ? List.of() : ModConfigFiles.findForMod(id)));
+                    ModMenuBridge.hasNativeScreen(id), id.equals("liteclient") ? List.of() : ModConfigFiles.findForMod(id),
+                    true, jar, canTog));
+        }
+        for (ModToggleManager.DisabledMod dm : ModToggleManager.listDisabledMods()) {
+            this.allMods.add(new ModEntry(dm.id(), dm.name(), dm.version(),
+                    dm.name().toLowerCase(Locale.ROOT), dm.id().toLowerCase(Locale.ROOT),
+                    String.valueOf(Character.toUpperCase(dm.name().charAt(0))),
+                    false, List.of(), false, dm.jarPath(), true));
         }
         this.allMods.sort(Comparator.comparing((ModEntry m) -> !m.id().equals("liteclient")).thenComparing(m -> !m.hasNative() && m.files().isEmpty()).thenComparing(ModEntry::name, String.CASE_INSENSITIVE_ORDER));
     }
@@ -257,7 +271,7 @@ public class OneMenuScreen extends Screen {
             boolean self = m.id().equals("liteclient"), ok = self || m.hasNative() || !m.files().isEmpty();
             String lbl = self ? "Configure" : (m.hasNative() ? "Configure" : (!m.files().isEmpty() ? "Edit File" : "No Config"));
             PolyUI.Btn b = new PolyUI.Btn(lbl, (self || m.hasNative()) ? PolyUI.Btn.PRIMARY : PolyUI.Btn.GHOST);
-            b.enabled = ok; setRect(b, this.cx + this.cw - 78, ry + 5, 72, 22);
+            b.enabled = m.loadedNow() && ok; setRect(b, this.cx + this.cw - (m.canToggle() ? 102 : 76), ry + 5, 64, 22);
             this.modBtnSlots.add(new ActionSlot(m, b));
         }
         layoutPager(totalPages, this.modsPage);
@@ -369,6 +383,7 @@ public class OneMenuScreen extends Screen {
         PolyUI.drawSearchIcon(g, this.searchX + 7, this.searchY + 7, sf ? PolyUI.ACCENT_HOVER : PolyUI.TEXT_DIM);
         this.btnLibs.draw(g, this.font, mx, my, true, dt);
         g.centeredText(this.font, this.showLibs ? "Libs: ON" : "Libs: OFF", this.btnLibs.x + this.btnLibs.w / 2, this.btnLibs.y + 7, this.showLibs ? PolyUI.ACCENT_HOVER : PolyUI.TEXT_MUTED);
+        this.btnGetMods.draw(g, this.font, mx, my, true, dt);
         int top = this.cy + 30;
         for (int i = 0; i < this.modBtnSlots.size(); i++) {
             ActionSlot slot = this.modBtnSlots.get(i); ModEntry m = slot.mod(); int ry = top + i * (MOD_ROW_H + MOD_GAP);
@@ -380,8 +395,18 @@ public class OneMenuScreen extends Screen {
             g.text(this.font, this.font.plainSubstrByWidth(m.name(), mw), this.cx + 34, ry + 7, PolyUI.TEXT_PRIMARY, true);
             g.text(this.font, this.font.plainSubstrByWidth("v" + m.version() + " • " + m.id(), mw), this.cx + 34, ry + 18, PolyUI.TEXT_DIM, false);
             slot.btn().draw(g, this.font, mx, my, true, dt);
+            if (m.canToggle()) {
+                boolean on = ModToggleManager.isEnabledEffective(m.id(), m.loadedNow());
+                boolean pend = ModToggleManager.hasPendingChange(m.id());
+                int sx = this.cx + this.cw - 32, sy = ry + 10;
+                int tc = pend ? PolyUI.AMBER : (on ? PolyUI.GREEN : PolyUI.BORDER_HOVER);
+                PolyUI.roundedFill(g, sx, sy, 26, 12, 6, on ? tc : PolyUI.INPUT_BG);
+                PolyUI.roundedOutline(g, sx, sy, 26, 12, 6, tc);
+                PolyUI.roundedFill(g, sx + (on ? 16 : 2), sy + 2, 8, 8, 4, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED);
+            }
         }
-        renderPager(g, mx, my, dt, this.modsPageText + " (" + this.modCountText + ")", Math.max(1, (int) Math.ceil(this.filteredMods.size() / (double) modsPerPage())));
+        String foot = !this.modSwitchStatus.isEmpty() ? this.modSwitchStatus : (this.modsPageText + " (" + this.modCountText + ")");
+        renderPager(g, mx, my, dt, foot, Math.max(1, (int) Math.ceil(this.filteredMods.size() / (double) modsPerPage())));
     }
 
     private void renderHudTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
@@ -494,9 +519,25 @@ public class OneMenuScreen extends Screen {
 
         LiteConfig cfg = LiteConfig.get();
         if (this.currentTab == Tab.MODS) {
+            if (this.btnGetMods.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteModBrowserScreen(this)); return true; }
             if (this.btnLibs.hit(mx, my)) { this.showLibs = !this.showLibs; this.modsPage = 0; filterMods(); rebuildModSlots(); return true; }
             if (this.btnPrev.enabled && this.btnPrev.hit(mx, my)) { this.modsPage--; rebuildModSlots(); return true; }
             if (this.btnNext.enabled && this.btnNext.hit(mx, my)) { this.modsPage++; rebuildModSlots(); return true; }
+            int topM = this.cy + 30;
+            for (int i = 0; i < this.modBtnSlots.size(); i++) {
+                ActionSlot slot = this.modBtnSlots.get(i); ModEntry m = slot.mod();
+                int ry = topM + i * (MOD_ROW_H + MOD_GAP);
+                if (m.canToggle() && hit(mx, my, this.cx + this.cw - 34, ry + 6, 30, 20)) {
+                    boolean nextOn = !ModToggleManager.isEnabledEffective(m.id(), m.loadedNow());
+                    if (HotwireBridge.isLiveSwitchable(m.id())) {
+                        this.modSwitchStatus = "Switching " + m.name() + "...";
+                        HotwireBridge.toggleLive(m.id(), nextOn, msg -> { if (this.minecraft != null) this.minecraft.execute(() -> this.modSwitchStatus = msg); });
+                    } else if (ModToggleManager.setStagedEnabled(m.id(), m.jarPath(), nextOn)) {
+                        this.modSwitchStatus = m.name() + (nextOn ? " enabled (Restart)" : " disabled (Restart)");
+                    }
+                    return true;
+                }
+            }
             for (ActionSlot slot : this.modBtnSlots) if (slot.btn().enabled && slot.btn().hit(mx, my)) {
                 ModEntry m = slot.mod();
                 if (m.id().equals("liteclient")) switchTab(Tab.HUD);

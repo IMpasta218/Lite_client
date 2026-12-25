@@ -36,6 +36,7 @@ public class LiteConfig {
     public int hudBgAlpha = 153;
     public String quickPlayServer = "localhost";
     public String microsoftClientId = "";
+    public String curseForgeApiKey = "";
     public int themeAccent = 0x3B6FF5;
     public int themeBg = 0x0A0D14;
     public boolean themeBackdropGlow = true;
@@ -77,6 +78,7 @@ public class LiteConfig {
             if (loaded != null) {
                 if (loaded.quickPlayServer == null) loaded.quickPlayServer = "localhost";
                 if (loaded.microsoftClientId == null) loaded.microsoftClientId = "";
+                if (loaded.curseForgeApiKey == null) loaded.curseForgeApiKey = "";
                 if (loaded.hudWidgets == null) loaded.hudWidgets = new LinkedHashMap<>();
                 loaded.zoomFovMultiplier = Math.max(0.10f, Math.min(0.80f, loaded.zoomFovMultiplier));
                 loaded.hudBgAlpha = Math.max(0, Math.min(255, loaded.hudBgAlpha));
