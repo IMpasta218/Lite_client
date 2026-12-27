@@ -4,6 +4,8 @@ import com.liteclient.config.EmojiManager;
 import com.liteclient.config.LiteConfig;
 import com.liteclient.gui.LiteEmojiScreen;
 import com.liteclient.gui.PolyUI;
+import com.liteclient.hud.LiteMediaController;
+import com.liteclient.hud.LiteMediaController;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -128,6 +130,22 @@ public abstract class ChatPlusMixin extends Screen {
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void liteclient$renderChatPlus(GuiGraphicsExtractor g, int mx, int my, float delta, CallbackInfo ci) {
+        LiteConfig mcfg = LiteConfig.get();
+        LiteConfig.HudWidgetConfig mw = mcfg.widget("mediaPlayer");
+        if (mcfg.hudEnabled && mw.enabled) {
+            LiteMediaController.ensureStarted();
+            if (LiteMediaController.hasMedia() && this.minecraft != null) {
+                LiteMediaController.renderWidget(g, this.minecraft, mw.x, mw.y, mcfg.hudBgAlpha, false, true, mx, my, mw.scale <= 0.1f ? 1.0f : mw.scale);
+            }
+        }
+        LiteConfig mcfg = LiteConfig.get();
+        LiteConfig.HudWidgetConfig mw = mcfg.widget("mediaPlayer");
+        if (mcfg.hudEnabled && mw.enabled) {
+            LiteMediaController.ensureStarted();
+            if (LiteMediaController.hasMedia() && this.minecraft != null) {
+                LiteMediaController.renderWidget(g, this.minecraft, mw.x, mw.y, mcfg.hudBgAlpha, false, true, mx, my, mw.scale <= 0.1f ? 1.0f : mw.scale);
+            }
+        }
         if (!LiteConfig.get().chatPolyStyle) return;
         int y = this.liteclient$barY, h = 13;
         if (this.input != null) PolyUI.roundedOutline(g, 3, y - 1, this.input.getWidth() + 5, 15, 4, this.input.isFocused() ? PolyUI.ACCENT : PolyUI.BORDER);
@@ -180,6 +198,26 @@ public abstract class ChatPlusMixin extends Screen {
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void liteclient$clickChatPlus(MouseButtonEvent e, boolean dbl, CallbackInfoReturnable<Boolean> cir) {
+        if (e.button() == 0) {
+            LiteConfig mcfg = LiteConfig.get();
+            LiteConfig.HudWidgetConfig mw = mcfg.widget("mediaPlayer");
+            if (mcfg.hudEnabled && mw.enabled && LiteMediaController.hasMedia()) {
+                if (LiteMediaController.handleWidgetClick(e.x(), e.y(), mw.x, mw.y, mw.scale <= 0.1f ? 1.0f : mw.scale)) {
+                    cir.setReturnValue(true);
+                    return;
+                }
+            }
+        }
+        if (e.button() == 0) {
+            LiteConfig mcfg = LiteConfig.get();
+            LiteConfig.HudWidgetConfig mw = mcfg.widget("mediaPlayer");
+            if (mcfg.hudEnabled && mw.enabled && LiteMediaController.hasMedia()) {
+                if (LiteMediaController.handleWidgetClick(e.x(), e.y(), mw.x, mw.y, mw.scale <= 0.1f ? 1.0f : mw.scale)) {
+                    cir.setReturnValue(true);
+                    return;
+                }
+            }
+        }
         if (!LiteConfig.get().chatPolyStyle || e.button() != 0) return;
         double mx = e.x(), my = e.y(); int y = this.liteclient$barY, h = 13;
 

@@ -117,6 +117,7 @@ public class LiteConfig {
         reg("chestDura", false, 300, 122, resetPos);
         reg("legsDura", false, 300, 144, resetPos);
         reg("bootsDura", false, 300, 166, resetPos);
+        reg("mediaPlayer", true, 320, 8, resetPos);
     }
 
     private void reg(String id, boolean defOn, int dx, int dy, boolean reset) {

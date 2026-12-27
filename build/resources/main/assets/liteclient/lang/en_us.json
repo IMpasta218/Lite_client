@@ -5,5 +5,8 @@
   "key.liteclient.clear_chat": "Clear Chat (Hold F3)",
   "key.liteclient.chat_bind_1": "Quick Chat Bind 1",
   "key.liteclient.chat_bind_2": "Quick Chat Bind 2",
-  "key.liteclient.photo_shot": "Take HD Photo (FX)"
+  "key.liteclient.photo_shot": "Take HD Photo (FX)",
+  "key.liteclient.media_pp": "Media Play / Pause",
+  "key.liteclient.media_next": "Media Next Track",
+  "key.liteclient.media_prev": "Media Prev Track"
 }

@@ -178,7 +178,8 @@ public final class LiteHudRenderer {
             new HudModuleInfo("helmetDura", "Helmet Dura"),
             new HudModuleInfo("chestDura", "Chestplate Dura"),
             new HudModuleInfo("legsDura", "Leggings Dura"),
-            new HudModuleInfo("bootsDura", "Boots Dura")
+            new HudModuleInfo("bootsDura", "Boots Dura"),
+            new HudModuleInfo("mediaPlayer", "Media Player (Auto)")
     );
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -210,6 +211,11 @@ public final class LiteHudRenderer {
         for (HudModuleInfo mod : MODULES) {
             LiteConfig.HudWidgetConfig wc = cfg.widget(mod.id());
             if (!wc.enabled) continue;
+            if ("mediaPlayer".equals(mod.id())) {
+                LiteMediaController.ensureStarted();
+                LiteMediaController.renderWidget(graphics, mc, wc.x, wc.y, cfg.hudBgAlpha, false, false, 0, 0, wc.scale <= 0.1f ? 1.0f : wc.scale);
+                continue;
+            }
             if ("keystrokes".equals(mod.id())) {
                 renderKeystrokes(graphics, mc, wc.x, wc.y, cfg.hudBgAlpha, false, false);
                 continue;
@@ -356,6 +362,7 @@ public final class LiteHudRenderer {
         if ("legsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.LEGS, getPreviewLegs(), "Legs", x, y, alpha, preview, hi, scale);
         if ("bootsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.FEET, getPreviewBoots(), "Boots", x, y, alpha, preview, hi, scale);
         if ("armor".equals(id)) return renderFullArmorUku(g, mc, x, y, alpha, preview, hi, scale);
+        if ("mediaPlayer".equals(id)) return LiteMediaController.renderWidget(g, mc, x, y, alpha, preview, false, 0, 0, scale);
         if ("keystrokes".equals(id)) return renderKeystrokes(g, mc, x, y, alpha, preview, hi);
         List<String> lines = buildLines(mc, id, preview);
         if (lines.isEmpty()) return new BoxBounds(x, y, 0, 0);
