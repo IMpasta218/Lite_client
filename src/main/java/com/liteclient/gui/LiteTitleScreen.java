@@ -125,10 +125,10 @@ public class LiteTitleScreen extends Screen {
         int mainLeft = rightLeft;
         this.showSkinCard = cfg.titleShowSkin && !cfg.lowSpecMode && (rightLimit - rightLeft) >= 220 && (areaBot - this.topBarBottom) >= 132;
         if (this.showSkinCard) {
-            this.skinCardH = Math.min(168, Math.max(124, areaBot - this.topBarBottom - 16));
-            int widgetH = Math.max(76, this.skinCardH - 42);
-            int widgetW = Math.min(82, (int) (widgetH * 0.63f));
-            this.skinCardW = Math.max(104, Math.min(126, widgetW + 32));
+            this.skinCardH = Math.min(114, Math.max(88, (areaBot - this.topBarBottom) / 2));
+            int widgetH = Math.max(54, this.skinCardH - 30);
+            int widgetW = Math.min(54, (int) (widgetH * 0.62f));
+            this.skinCardW = Math.max(74, Math.min(92, widgetW + 22));
             int sp = Math.floorMod(cfg.titleSkinPos, 3);
             int baseSX = sp == 0 ? rightLeft : (sp == 1 ? (rightLeft + (rightLimit - rightLeft - this.skinCardW) / 2) : (rightLimit - this.skinCardW));
             this.skinCardX = Math.max(rightLeft, Math.min(rightLimit - this.skinCardW, baseSX + cfg.titleSkinOffsetX));
@@ -349,7 +349,7 @@ public class LiteTitleScreen extends Screen {
             this.ctxOpen = true; return true;
         }
         if (event.button() == 0 && LiteConfig.get().titleStillPano && this.showSkinCard && this.skinWidget != null
-                && hit(mx, my, (int) this.clutch.getCurX(), (int) this.clutch.getCurY(), this.skinWidgetW, this.skinWidgetH)) {
+                && hit(mx, my, (int) this.clutch.getCurX() - 10, (int) this.clutch.getCurY() - 8, this.skinWidgetW + 20, this.skinWidgetH + 16)) {
             this.clutch.startGrab(mx, my, this.skinCardX + (this.skinCardW - this.skinWidgetW) / 2f, this.skinCardY + 10);
             return true;
         }

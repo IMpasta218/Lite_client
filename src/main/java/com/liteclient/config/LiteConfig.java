@@ -57,6 +57,7 @@ public class LiteConfig {
     public boolean titleShowQuickplay = true;
     public boolean titleSidebarRight = false;
     public boolean titleStillPano = false;
+    public int titleStillScene = 0; // 0=Plains Village, 1=Snowy Village
     public int titleSkinPos = 2;
     public int titleTopBarPos = 0;
     public int titleSkinOffsetX = 0;
