@@ -61,8 +61,8 @@ public abstract class ChatPlusMixin extends Screen {
         this.liteclient$emW = 36; this.liteclient$clrW = 34;
         String b1 = LiteConfig.get().chatBind1 == null ? "" : LiteConfig.get().chatBind1.trim();
         String b2 = LiteConfig.get().chatBind2 == null ? "" : LiteConfig.get().chatBind2.trim();
-        this.liteclient$b1W = b1.isEmpty() ? 0 : Math.min(48, this.font.width(b1) + 10);
-        this.liteclient$b2W = b2.isEmpty() ? 0 : Math.min(48, this.font.width(b2) + 10);
+        this.liteclient$b1W = 0;
+        this.liteclient$b2W = 0;
 
         int x = this.width - 4;
         this.liteclient$emX = x - this.liteclient$emW; x = this.liteclient$emX - 3;
@@ -138,17 +138,9 @@ public abstract class ChatPlusMixin extends Screen {
                 LiteMediaController.renderWidget(g, this.minecraft, mw.x, mw.y, mcfg.hudBgAlpha, false, true, mx, my, mw.scale <= 0.1f ? 1.0f : mw.scale);
             }
         }
-        LiteConfig mcfg = LiteConfig.get();
-        LiteConfig.HudWidgetConfig mw = mcfg.widget("mediaPlayer");
-        if (mcfg.hudEnabled && mw.enabled) {
-            LiteMediaController.ensureStarted();
-            if (LiteMediaController.hasMedia() && this.minecraft != null) {
-                LiteMediaController.renderWidget(g, this.minecraft, mw.x, mw.y, mcfg.hudBgAlpha, false, true, mx, my, mw.scale <= 0.1f ? 1.0f : mw.scale);
-            }
-        }
+
         if (!LiteConfig.get().chatPolyStyle) return;
         int y = this.liteclient$barY, h = 13;
-        if (this.input != null) PolyUI.roundedOutline(g, 3, y - 1, this.input.getWidth() + 5, 15, 4, this.input.isFocused() ? PolyUI.ACCENT : PolyUI.BORDER);
         String b1 = LiteConfig.get().chatBind1 == null ? "" : LiteConfig.get().chatBind1.trim();
         String b2 = LiteConfig.get().chatBind2 == null ? "" : LiteConfig.get().chatBind2.trim();
         if (this.liteclient$b1W > 0) liteclient$chip(g, this.liteclient$b1X, y, this.liteclient$b1W, h, this.font.plainSubstrByWidth(b1, this.liteclient$b1W - 6), PolyUI.GREEN, liteclient$hit(mx, my, this.liteclient$b1X, y, this.liteclient$b1W, h));
@@ -208,16 +200,7 @@ public abstract class ChatPlusMixin extends Screen {
                 }
             }
         }
-        if (e.button() == 0) {
-            LiteConfig mcfg = LiteConfig.get();
-            LiteConfig.HudWidgetConfig mw = mcfg.widget("mediaPlayer");
-            if (mcfg.hudEnabled && mw.enabled && LiteMediaController.hasMedia()) {
-                if (LiteMediaController.handleWidgetClick(e.x(), e.y(), mw.x, mw.y, mw.scale <= 0.1f ? 1.0f : mw.scale)) {
-                    cir.setReturnValue(true);
-                    return;
-                }
-            }
-        }
+
         if (!LiteConfig.get().chatPolyStyle || e.button() != 0) return;
         double mx = e.x(), my = e.y(); int y = this.liteclient$barY, h = 13;
 

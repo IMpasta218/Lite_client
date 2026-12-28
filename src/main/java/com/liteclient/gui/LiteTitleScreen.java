@@ -27,6 +27,11 @@ import java.util.function.Supplier;
 public class LiteTitleScreen extends Screen {
     public static boolean bypassTitleRedirect = false;
     private EditBox quickPlayBox;
+    private PlayerSkinWidget skinWidget;
+    private int skinWidgetW, skinWidgetH;
+    private final LiteSkinClutch clutch = new LiteSkinClutch();
+    private boolean ctxOpen = false;
+    private int ctxX, ctxY, ctxW = 142;
     private long lastFrameNs = 0L;
     private boolean draggingPano = false, panoInit = false;
     private float panoSpin = 0.0f, panoParallax = 0.0f, panoVel = 0.0f;
@@ -135,7 +140,8 @@ public class LiteTitleScreen extends Screen {
 
             String curName = this.minecraft.getUser().getName();
             Supplier<PlayerSkin> officialLookup = this.minecraft.getSkinManager().createLookup(new GameProfile(AccountManager.getCurrentUuid(), curName), false);
-            PlayerSkinWidget skinWidget = new PlayerSkinWidget(widgetW, widgetH, this.minecraft.getEntityModels(), () -> {
+            this.skinWidgetW = widgetW; this.skinWidgetH = widgetH;
+            this.skinWidget = new PlayerSkinWidget(widgetW, widgetH, this.minecraft.getEntityModels(), () -> {
                 if (cfg.elyBySkinsEnabled && (AccountManager.isCurrentElyBy() || cfg.elyBySkinsForAll)) {
                     PlayerSkin ely = ElyBySkinManager.getOrFetch(curName);
                     if (ely != null) return ely;
@@ -143,8 +149,10 @@ public class LiteTitleScreen extends Screen {
                 if (!AccountManager.isCurrentOffline() && !AccountManager.isCurrentElyBy()) return officialLookup.get();
                 return DefaultPlayerSkin.get(AccountManager.getCurrentUuid());
             });
-            skinWidget.setPosition(this.skinCardX + (this.skinCardW - widgetW) / 2, this.skinCardY + 10);
-            this.addRenderableWidget(skinWidget);
+            int sBaseX = this.skinCardX + (this.skinCardW - widgetW) / 2, sBaseY = this.skinCardY + 10;
+            this.clutch.setBase(sBaseX, sBaseY);
+            this.skinWidget.setPosition((int) this.clutch.getCurX(), (int) this.clutch.getCurY());
+            this.addRenderableWidget(this.skinWidget);
         }
 
         // Quickplay card centered cleanly between sidebar and skin card
@@ -213,12 +221,12 @@ public class LiteTitleScreen extends Screen {
                 this.panoSpin = acc.liteclient$getSpin();
                 this.panoInit = true;
             }
-            if (!this.draggingPano) {
+            if (!this.draggingPano && !cfg.titleStillPano) {
                 this.panoSpin += (4.0f + this.panoVel) * dt;
                 this.panoVel *= (float) Math.pow(0.18, dt);
                 if (Math.abs(this.panoVel) < 0.05f) this.panoVel = 0.0f;
             }
-            float targetPx = this.width > 0 ? ((mouseX / (float) this.width) - 0.5f) * 28.0f : 0.0f;
+            float targetPx = (!cfg.titleStillPano && this.width > 0) ? ((mouseX / (float) this.width) - 0.5f) * 28.0f : 0.0f;
             this.panoParallax += (targetPx - this.panoParallax) * Math.min(1.0f, dt * 5.0f);
             acc.liteclient$setShouldSpin(false);
             acc.liteclient$setSpin((this.panoSpin + this.panoParallax) % 360.0f);
@@ -277,8 +285,11 @@ public class LiteTitleScreen extends Screen {
         }
 
         // Floating player skin directly on the panorama with soft ground shadow
-        if (this.showSkinCard) {
-            int cx = this.skinCardX + this.skinCardW / 2;
+        if (this.showSkinCard && this.skinWidget != null) {
+            float groundY = Math.max(40, this.skinCardY + 10);
+            this.clutch.update(dt, groundY, this.skinWidgetW, this.skinWidgetH);
+            this.skinWidget.setPosition((int) this.clutch.getCurX(), (int) this.clutch.getCurY());
+            int cx = (int) this.clutch.getCurX() + this.skinWidgetW / 2;
             int shadowY = this.skinCardY + this.skinCardH - 34;
             PolyUI.roundedFill(g, cx - 32, shadowY, 64, 10, 5, 0x3A000000);
             PolyUI.roundedFill(g, cx - 22, shadowY + 2, 44, 6, 3, 0x4A000000);
@@ -293,11 +304,55 @@ public class LiteTitleScreen extends Screen {
             PolyUI.drawPill(g, this.font, this.skyX, this.skyY, 16, skyTxt, sh ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, PolyUI.withAlpha(PolyUI.BG_BASE, 0xC8), sh ? PolyUI.ACCENT : PolyUI.BORDER);
         }
         super.extractRenderState(g, mouseX, mouseY, delta);
+        if (this.showSkinCard && cfg.titleStillPano) {
+            this.clutch.renderOverlay(g, this.font, this.skinWidgetW, this.skinWidgetH);
+        }
+        if (this.ctxOpen) {
+            String[] items = {
+                cfg.titleStillPano ? "Mode: Still + Clutches" : "Mode: 360° Panorama",
+                "Next Sky (" + LitePanoramaManager.getCurrentName() + ")",
+                "Trigger Random Clutch",
+                "Theme & Colors",
+                "LiteMenu (Settings)"
+            };
+            int ch = items.length * 18 + 8;
+            PolyUI.drawCard(g, this.ctxX, this.ctxY, this.ctxW, ch, 6, PolyUI.SURFACE, PolyUI.ACCENT, PolyUI.SHEEN, true);
+            for (int i = 0; i < items.length; i++) {
+                int iy = this.ctxY + 4 + i * 18;
+                boolean ih = hit(mouseX, mouseY, this.ctxX + 4, iy, this.ctxW - 8, 17);
+                if (ih) PolyUI.roundedFill(g, this.ctxX + 4, iy, this.ctxW - 8, 17, 4, PolyUI.ACCENT_SOFT);
+                g.text(this.font, this.font.plainSubstrByWidth(items[i], this.ctxW - 14), this.ctxX + 9, iy + 5, ih ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, i == 0);
+            }
+        }
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
+        if (this.ctxOpen) {
+            if (event.button() == 0 && hit(mx, my, this.ctxX, this.ctxY, this.ctxW, 5 * 18 + 8)) {
+                int idx = (int) ((my - (this.ctxY + 4)) / 18);
+                LiteConfig c = LiteConfig.get();
+                if (idx == 0) { c.titleStillPano = !c.titleStillPano; LiteConfig.save(); }
+                else if (idx == 1) { LitePanoramaManager.cycle(); this.minecraft.reloadResourcePacks(); }
+                else if (idx == 2) { c.titleStillPano = true; LiteConfig.save(); this.clutch.triggerDemo(this.skinCardX + (this.skinCardW - this.skinWidgetW) / 2f, this.skinCardY + 10); }
+                else if (idx == 3) { this.minecraft.gui.setScreen(new LiteThemeScreen(this)); }
+                else if (idx == 4) { this.minecraft.gui.setScreen(new OneMenuScreen(this)); }
+                this.ctxOpen = false; return true;
+            }
+            this.ctxOpen = false;
+            if (event.button() == 0) return true;
+        }
+        if (event.button() == 1) {
+            this.ctxX = (int) Math.min(this.width - this.ctxW - 6, Math.max(6, mx));
+            this.ctxY = (int) Math.min(this.height - (5 * 18 + 14), Math.max(6, my));
+            this.ctxOpen = true; return true;
+        }
+        if (event.button() == 0 && LiteConfig.get().titleStillPano && this.showSkinCard && this.skinWidget != null
+                && hit(mx, my, (int) this.clutch.getCurX(), (int) this.clutch.getCurY(), this.skinWidgetW, this.skinWidgetH)) {
+            this.clutch.startGrab(mx, my, this.skinCardX + (this.skinCardW - this.skinWidgetW) / 2f, this.skinCardY + 10);
+            return true;
+        }
         if (super.mouseClicked(event, doubleClick)) return true;
 
         if (this.quickPlayBox != null && !hit(mx, my, this.inputX, this.inputY, this.inputW, this.inputH)) {
@@ -342,6 +397,10 @@ public class LiteTitleScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (this.clutch.isDragging() && event.button() == 0) {
+            this.clutch.drag(event.x(), event.y(), this.width, this.height, this.skinWidgetW, this.skinWidgetH);
+            return true;
+        }
         if (this.draggingPano && event.button() == 0) {
             double dx = event.x() - this.lastDragX;
             this.lastDragX = event.x();
@@ -354,6 +413,7 @@ public class LiteTitleScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (this.clutch.isDragging()) { this.clutch.release(Math.max(40, this.skinCardY + 10)); return true; }
         if (this.draggingPano) { this.draggingPano = false; return true; }
         return super.mouseReleased(event);
     }

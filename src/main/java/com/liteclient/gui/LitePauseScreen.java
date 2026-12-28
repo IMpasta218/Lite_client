@@ -24,7 +24,7 @@ public class LitePauseScreen extends Screen {
 
     private final PolyUI.Btn btnResume = new PolyUI.Btn("Resume", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnOptions = new PolyUI.Btn("Options", PolyUI.Btn.GHOST);
-    private final PolyUI.Btn btnOneMenu = new PolyUI.Btn("OneMenu", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnOneMenu = new PolyUI.Btn("LiteMenu", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnFriends = new PolyUI.Btn("Friends", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnStats = new PolyUI.Btn("Stats", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnVanilla = new PolyUI.Btn("Vanilla Menu", PolyUI.Btn.GHOST);

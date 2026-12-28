@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class OneMenuScreen extends Screen {
-    public enum Tab { MODS, HUD, PACKS, OVERLAYS, PROFILES, CLIENT }
+    public enum Tab { MODS, HUD, PACKS, OVERLAYS, PROFILES, MUSIC, CLIENT }
     private record ModEntry(String id, String name, String version, String nameLower, String idLower, String glyph, boolean hasNative, List<Path> files, boolean loadedNow, Path jarPath, boolean canToggle) {}
 
     private static final int HEADER_H = 38, MOD_ROW_H = 32, MOD_GAP = 5, HUD_ROW_H = 24, HUD_GAP = 5, PROF_ROW_H = 30, PROF_GAP = 5;
@@ -67,14 +67,16 @@ public class OneMenuScreen extends Screen {
     private final PolyUI.Btn btnAccounts = new PolyUI.Btn("Account Switcher", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnRefreshSkins = new PolyUI.Btn("Refresh Ely.by Skins", PolyUI.Btn.GHOST);
 
-    private static final String[] TAB_LABELS = {"Mods", "HUD", "Packs & QoL", "Overlays & Chat", "Profiles", "Client & UI"};
-    private static final int[] TAB_COLORS = {PolyUI.ACCENT_HOVER, PolyUI.SKY, PolyUI.AMBER, PolyUI.VIOLET, PolyUI.GREEN, PolyUI.ACCENT_HOVER};
-    private final int[] tabY = new int[6];
-    private final float[] tabHover = new float[6];
+    private static final String[] TAB_LABELS = {"Mods", "HUD", "Packs & QoL", "Overlays & Chat", "Profiles", "Music", "Client & UI"};
+    private final LiteMusicTab musicTab = new LiteMusicTab();
+    public void addInput(EditBox b) { this.addRenderableWidget(b); }
+    private static final int[] TAB_COLORS = {PolyUI.ACCENT_HOVER, PolyUI.SKY, PolyUI.AMBER, PolyUI.VIOLET, PolyUI.GREEN, PolyUI.SKY, PolyUI.ACCENT_HOVER};
+    private final int[] tabY = new int[7];
+    private final float[] tabHover = new float[7];
     private final List<ActionSlot> modBtnSlots = new ArrayList<>();
     private final List<ToggleSlot> toggleSlots = new ArrayList<>();
 
-    public OneMenuScreen(Screen parent) { super(Component.literal("OneMenu")); this.parent = parent; }
+    public OneMenuScreen(Screen parent) { super(Component.literal("LiteMenu")); this.parent = parent; }
 
     @Override
     protected void init() {
@@ -87,7 +89,7 @@ public class OneMenuScreen extends Screen {
 
         setRect(this.btnClose, this.boxX + this.boxW - 60, this.boxY + 8, 50, 22);
         setRect(this.btnEditHud, this.boxX + this.boxW - 144, this.boxY + 8, 78, 22);
-        for (int i = 0; i < 6; i++) this.tabY[i] = this.boxY + HEADER_H + 12 + i * 28;
+        for (int i = 0; i < 7; i++) this.tabY[i] = this.boxY + HEADER_H + 12 + i * 28;
 
         this.activeSearchBox = null; this.qpBox = null; this.msBox = null;
         this.bind1Box = null; this.bind2Box = null; this.profileBox = null;
@@ -103,6 +105,7 @@ public class OneMenuScreen extends Screen {
             case PACKS -> initPacksTab(cfg);
             case OVERLAYS -> initOverlaysTab(cfg);
             case PROFILES -> initProfilesTab();
+            case MUSIC -> this.musicTab.init(this, this.font, this.cx, this.cy, this.cw, this.contentBottom);
             case CLIENT -> initClientTab(cfg);
         }
     }
@@ -199,6 +202,7 @@ public class OneMenuScreen extends Screen {
 
         setRect(this.btnAccounts, this.cx, this.cy + 148, half, 24);
         setRect(this.btnRefreshSkins, this.cx + half + 8, this.cy + 148, this.cw - half - 8, 24);
+        this.toggleSlots.add(new ToggleSlot(this.cx, this.cy + 180, this.cw, 24, "Still Panorama + Skin Clutches", PolyUI.SKY, () -> cfg.titleStillPano, () -> { cfg.titleStillPano = !cfg.titleStillPano; LiteConfig.save(); }));
     }
 
     private EditBox makeInput(int x, int y, int w, int maxLen, String hint, String value) {
@@ -351,11 +355,11 @@ public class OneMenuScreen extends Screen {
         String brand = "LITECLIENT";
         g.text(this.font, brand, this.boxX + 24, this.boxY + 15, PolyUI.TEXT_PRIMARY, true);
         int pillX = this.boxX + 24 + this.font.width(brand) + 8;
-        if (pillX + 54 < this.btnEditHud.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "OneMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x60));
+        if (pillX + 54 < this.btnEditHud.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "LiteMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x60));
         this.btnEditHud.draw(g, this.font, mx, my, true, dt); this.btnClose.draw(g, this.font, mx, my, true, dt);
 
         int tx = this.boxX + 8, tw = this.sidebarW - 16;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             boolean active = this.currentTab.ordinal() == i, hov = hit(mx, my, tx, this.tabY[i], tw, 24);
             this.tabHover[i] += ((hov ? 1.0f : 0.0f) - this.tabHover[i]) * Math.min(1.0f, dt * 14.0f);
             int bg = active ? PolyUI.CARD_SELECTED : PolyUI.lerpColor(0x00181E2E, PolyUI.CARD_HOVER, this.tabHover[i]);
@@ -372,6 +376,7 @@ public class OneMenuScreen extends Screen {
             case PACKS -> renderPacksTab(g, mx, my, dt, cfg);
             case OVERLAYS -> renderOverlaysTab(g, mx, my, dt, cfg);
             case PROFILES -> renderProfilesTab(g, mx, my, dt, cfg);
+            case MUSIC -> this.musicTab.render(g, this.font, mx, my, dt);
             case CLIENT -> renderClientTab(g, mx, my, dt);
         }
         super.extractRenderState(g, mx, my, d);
@@ -514,7 +519,7 @@ public class OneMenuScreen extends Screen {
         if (this.btnClose.hit(mx, my)) { onClose(); return true; }
         if (this.btnEditHud.hit(mx, my)) { this.minecraft.gui.setScreen(new HudEditorScreen(this)); return true; }
         int tx = this.boxX + 8, tw = this.sidebarW - 16;
-        for (int i = 0; i < 6; i++) if (hit(mx, my, tx, this.tabY[i], tw, 24)) { switchTab(Tab.values()[i]); return true; }
+        for (int i = 0; i < 7; i++) if (hit(mx, my, tx, this.tabY[i], tw, 24)) { switchTab(Tab.values()[i]); return true; }
         for (ToggleSlot t : this.toggleSlots) if (t.hit(mx, my)) { t.onToggle.run(); return true; }
 
         LiteConfig cfg = LiteConfig.get();
@@ -571,6 +576,8 @@ public class OneMenuScreen extends Screen {
                 if (ps.save().hit(mx, my)) { ProfileManager.saveProfile(ps.name()); this.profileStatus = "Updated " + ps.name(); return true; }
                 if (ps.del().hit(mx, my)) { ProfileManager.deleteProfile(ps.name()); this.profileStatus = "Deleted " + ps.name(); rebuildProfileSlots(); return true; }
             }
+        } else if (this.currentTab == Tab.MUSIC) {
+            if (this.musicTab.mouseClicked(this.minecraft, mx, my)) return true;
         } else if (this.currentTab == Tab.CLIENT) {
             if (this.btnAccounts.hit(mx, my)) { this.minecraft.gui.setScreen(new AccountSwitcherScreen(this)); return true; }
             if (this.btnRefreshSkins.hit(mx, my)) { ElyBySkinManager.clearCache(); ElyBySkinManager.prefetch(this.minecraft.getUser().getName()); return true; }
@@ -578,8 +585,10 @@ public class OneMenuScreen extends Screen {
         return false;
     }
 
-    @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) { if (this.dragOverlay >= 0 && e.button() == 0) { setOverlayFromMouse(this.dragOverlay, e.x()); return true; } return super.mouseDragged(e, dx, dy); }
-    @Override public boolean mouseReleased(MouseButtonEvent e) { if (this.dragOverlay >= 0) { this.dragOverlay = -1; LiteConfig.save(); return true; } return super.mouseReleased(e); }
+    @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) { if (this.currentTab == Tab.MUSIC && e.button() == 0 && this.musicTab.mouseDragged(e.x())) return true;
+        if (this.dragOverlay >= 0 && e.button() == 0) { setOverlayFromMouse(this.dragOverlay, e.x()); return true; } return super.mouseDragged(e, dx, dy); }
+    @Override public boolean mouseReleased(MouseButtonEvent e) { if (this.currentTab == Tab.MUSIC && this.musicTab.mouseReleased()) return true;
+        if (this.dragOverlay >= 0) { this.dragOverlay = -1; LiteConfig.save(); return true; } return super.mouseReleased(e); }
     @Override public boolean keyPressed(KeyEvent event) { if (event.key() == GLFW.GLFW_KEY_ESCAPE) { onClose(); return true; } return super.keyPressed(event); }
     @Override public boolean isPauseScreen() { return false; }
     @Override public void onClose() { this.minecraft.gui.setScreen(this.parent); }

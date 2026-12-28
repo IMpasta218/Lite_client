@@ -30,7 +30,7 @@ public class LiteClientMod implements ClientModInitializer {
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 
     private static KeyMapping openMenuKey;
-    private static KeyMapping zoomKey, clearChatKey, chatBind1Key, chatBind2Key, photoKey, mediaPpKey, mediaNextKey, mediaPrevKey;
+    private static KeyMapping zoomKey, clearChatKey, chatBind1Key, chatBind2Key, photoKey, mediaPpKey, mediaNextKey, mediaPrevKey, mcMusicKey;
 
     private static void sendQuickChat(net.minecraft.client.Minecraft mc, String msg) {
         if (mc.player == null || mc.getConnection() == null || msg == null) return;
@@ -74,6 +74,7 @@ public class LiteClientMod implements ClientModInitializer {
         mediaPpKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.media_pp", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
         mediaNextKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.media_next", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
         mediaPrevKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.media_prev", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
+        mcMusicKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.mc_music", InputConstants.Type.KEYSYM, InputConstants.KEY_F10, CATEGORY));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             PackManager.sync(mc);
@@ -90,6 +91,8 @@ public class LiteClientMod implements ClientModInitializer {
             while (mediaPpKey.consumeClick()) { com.liteclient.hud.LiteMediaController.togglePlayPause(); }
             while (mediaNextKey.consumeClick()) { com.liteclient.hud.LiteMediaController.nextTrack(); }
             while (mediaPrevKey.consumeClick()) { com.liteclient.hud.LiteMediaController.prevTrack(); }
+            while (mcMusicKey.consumeClick()) { com.liteclient.hud.LiteMediaController.toggleOrStartMcMusic(mc); }
+            com.liteclient.hud.LiteMediaController.tick(mc);
         });
 
         ItemTooltipCallback.EVENT.register((stack, ctx, flag, lines) -> {

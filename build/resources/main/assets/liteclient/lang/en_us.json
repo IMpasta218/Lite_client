@@ -1,6 +1,6 @@
 {
   "key.category.liteclient.main": "LiteClient",
-  "key.liteclient.open_menu": "Open OneMenu (Mod Settings)",
+  "key.liteclient.open_menu": "Open LiteMenu (Mod Settings)",
   "key.liteclient.zoom": "Zoom",
   "key.liteclient.clear_chat": "Clear Chat (Hold F3)",
   "key.liteclient.chat_bind_1": "Quick Chat Bind 1",
@@ -8,5 +8,6 @@
   "key.liteclient.photo_shot": "Take HD Photo (FX)",
   "key.liteclient.media_pp": "Media Play / Pause",
   "key.liteclient.media_next": "Media Next Track",
-  "key.liteclient.media_prev": "Media Prev Track"
+  "key.liteclient.media_prev": "Media Prev Track",
+  "key.liteclient.mc_music": "Play MC Soundtrack (Widget)"
 }
