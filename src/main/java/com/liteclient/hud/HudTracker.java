@@ -18,7 +18,8 @@ public final class HudTracker {
     private static long lastHitMs = 0L, lastTimeSyncMs = 0L, lastServerTick = 0L;
     private static double lastReach = 0.0, currentTps = 20.0;
 
-    private static boolean zoomHeld = false;
+    private static boolean zoomHeld = false, freelookActive = false;
+    private static float flYaw = 0.0f, flPitch = 0.0f;
     private static float currentZoomMult = 1.0f;
     private static long lastZoomNs = System.nanoTime();
 
@@ -44,6 +45,22 @@ public final class HudTracker {
         long cutoff = System.currentTimeMillis() - 1000L;
         while (rCount > 0 && RIGHT_CLICKS[rHead] < cutoff) { rHead = (rHead + 1) % CAP; rCount--; }
         return rCount;
+    }
+
+
+    public static void setFreelookHeld(Minecraft mc, boolean held) {
+        if (held && !freelookActive && mc.player != null) {
+            flYaw = mc.player.getYRot();
+            flPitch = mc.player.getXRot();
+        }
+        freelookActive = held && mc.player != null;
+    }
+    public static boolean isFreelookActive() { return freelookActive; }
+    public static float getFreelookYaw() { return flYaw; }
+    public static float getFreelookPitch() { return flPitch; }
+    public static void addFreelookDelta(float dyaw, float dpitch) {
+        flYaw += dyaw;
+        flPitch = Math.max(-90.0f, Math.min(90.0f, flPitch + dpitch));
     }
 
     public static void setZoomHeld(boolean held) { zoomHeld = held; }

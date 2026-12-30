@@ -89,6 +89,7 @@ public final class ProfileManager {
             cur.themeAccent = snap.themeAccent;
             cur.themeBg = snap.themeBg;
             cur.themeBackdropGlow = snap.themeBackdropGlow;
+            cur.globalPolyUi = snap.globalPolyUi;
             cur.lowFireOffset = Math.max(0.0f, Math.min(1.0f, snap.lowFireOffset));
             cur.lowShieldOffset = Math.max(0.0f, Math.min(1.0f, snap.lowShieldOffset));
             cur.chatHistoryLimit = Math.max(100, Math.min(2000, snap.chatHistoryLimit));
@@ -146,5 +147,54 @@ public final class ProfileManager {
         c.themeAccent = 0x38BDF8; c.themeBg = 0x030305; c.themeBackdropGlow = false;
         for (String id : List.of("fps", "memory", "coords", "ping")) c.widget(id).enabled = true;
         return c;
+    }
+
+    private static String lastSeenServerIp = "";
+
+    public static String normalizeIp(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (s.endsWith(":25565")) s = s.substring(0, s.length() - 6);
+        return s;
+    }
+
+    public static synchronized void setServerProfile(String rawIp, String profileName) {
+        String ip = normalizeIp(rawIp);
+        if (ip.isEmpty()) return;
+        LiteConfig cfg = LiteConfig.get();
+        if (profileName == null || profileName.isEmpty()) cfg.serverProfiles.remove(ip);
+        else cfg.serverProfiles.put(ip, profileName);
+        LiteConfig.save();
+    }
+
+    public static synchronized void removeServerProfile(String rawIp) {
+        String ip = normalizeIp(rawIp);
+        if (LiteConfig.get().serverProfiles.remove(ip) != null) LiteConfig.save();
+    }
+
+    public static synchronized String getServerProfile(String rawIp) {
+        String ip = normalizeIp(rawIp);
+        if (ip.isEmpty()) return null;
+        Map<String, String> map = LiteConfig.get().serverProfiles;
+        String exact = map.get(ip);
+        if (exact != null) return exact;
+        int colon = ip.indexOf(':');
+        return colon > 0 ? map.get(ip.substring(0, colon)) : null;
+    }
+
+    public static void tickAutoSwitch(net.minecraft.client.Minecraft mc) {
+        if (mc == null) return;
+        net.minecraft.client.multiplayer.ServerData cur = mc.getCurrentServer();
+        if (cur == null || cur.ip == null || cur.ip.isEmpty()) {
+            lastSeenServerIp = "";
+            return;
+        }
+        String norm = normalizeIp(cur.ip);
+        if (norm.equals(lastSeenServerIp)) return;
+        lastSeenServerIp = norm;
+        String target = getServerProfile(norm);
+        if (target != null && !target.isEmpty() && !target.equalsIgnoreCase(LiteConfig.get().activeProfile)) {
+            loadProfile(target);
+        }
     }
 }

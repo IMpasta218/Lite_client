@@ -9,5 +9,6 @@
   "key.liteclient.media_pp": "Media Play / Pause",
   "key.liteclient.media_next": "Media Next Track",
   "key.liteclient.media_prev": "Media Prev Track",
-  "key.liteclient.mc_music": "Play MC Soundtrack (Widget)"
+  "key.liteclient.mc_music": "Play MC Soundtrack (Widget)",
+  "key.liteclient.freelook": "Freelook (Hold)"
 }

@@ -30,7 +30,7 @@ public class LiteClientMod implements ClientModInitializer {
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 
     private static KeyMapping openMenuKey;
-    private static KeyMapping zoomKey, clearChatKey, chatBind1Key, chatBind2Key, photoKey, mediaPpKey, mediaNextKey, mediaPrevKey, mcMusicKey;
+    private static KeyMapping zoomKey, clearChatKey, chatBind1Key, chatBind2Key, photoKey, mediaPpKey, mediaNextKey, mediaPrevKey, mcMusicKey, freelookKey;
 
     private static void sendQuickChat(net.minecraft.client.Minecraft mc, String msg) {
         if (mc.player == null || mc.getConnection() == null || msg == null) return;
@@ -48,6 +48,7 @@ public class LiteClientMod implements ClientModInitializer {
         AccountManager.load();
         FriendsManager.load();
         com.liteclient.config.EmojiManager.load();
+        com.liteclient.script.LiteScriptEngine.loadAll();
         ModMenuBridge.discover();
 
         FabricLoader.getInstance().getModContainer(MOD_ID).ifPresent(container -> {
@@ -75,6 +76,7 @@ public class LiteClientMod implements ClientModInitializer {
         mediaNextKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.media_next", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
         mediaPrevKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.media_prev", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
         mcMusicKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.mc_music", InputConstants.Type.KEYSYM, InputConstants.KEY_F10, CATEGORY));
+        freelookKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.liteclient.freelook", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             PackManager.sync(mc);
@@ -83,6 +85,7 @@ public class LiteClientMod implements ClientModInitializer {
                 if (mc.gui.screen() == null) mc.gui.setScreen(new OneMenuScreen(null));
             }
             HudTracker.setZoomHeld(mc.gui.screen() == null && zoomKey.isDown());
+            HudTracker.setFreelookHeld(mc, mc.gui.screen() == null && freelookKey.isDown());
             boolean f3Held = InputConstants.isKeyDown(mc.getWindow(), InputConstants.KEY_F3);
             while (clearChatKey.consumeClick()) { if (f3Held) mc.gui.hud.getChat().clearMessages(false); }
             while (chatBind1Key.consumeClick()) { sendQuickChat(mc, LiteConfig.get().chatBind1); }
@@ -93,6 +96,8 @@ public class LiteClientMod implements ClientModInitializer {
             while (mediaPrevKey.consumeClick()) { com.liteclient.hud.LiteMediaController.prevTrack(); }
             while (mcMusicKey.consumeClick()) { com.liteclient.hud.LiteMediaController.toggleOrStartMcMusic(mc); }
             com.liteclient.hud.LiteMediaController.tick(mc);
+            com.liteclient.script.LiteScriptEngine.tick(mc);
+            com.liteclient.config.ProfileManager.tickAutoSwitch(mc);
         });
 
         ItemTooltipCallback.EVENT.register((stack, ctx, flag, lines) -> {

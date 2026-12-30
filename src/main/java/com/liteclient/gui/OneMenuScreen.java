@@ -50,6 +50,7 @@ public class OneMenuScreen extends Screen {
     private int fireY, shieldY, ovSlH = 28;
     private EditBox activeSearchBox, qpBox, msBox, bind1Box, bind2Box, profileBox;
 
+    private final PolyUI.Btn btnScripts = new PolyUI.Btn("Scripts", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnEditHud = new PolyUI.Btn("Edit HUD", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnClose = new PolyUI.Btn("Close", PolyUI.Btn.DANGER_STYLE);
     private final PolyUI.Btn btnPrev = new PolyUI.Btn("< Prev", PolyUI.Btn.GHOST);
@@ -61,9 +62,11 @@ public class OneMenuScreen extends Screen {
     private final PolyUI.Btn btnHudDrag = new PolyUI.Btn("Drag Layout", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnZoomFov = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnPhotoRes = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnGallery = new PolyUI.Btn("Open Screenshot Gallery", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnChatLimit = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnClearChat = new PolyUI.Btn("Clear Chat Now", PolyUI.Btn.DANGER_STYLE);
     private final PolyUI.Btn btnSaveProfile = new PolyUI.Btn("+ Save", PolyUI.Btn.PRIMARY);
+    private final PolyUI.Btn btnServerRules = new PolyUI.Btn("Server IPs", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnAccounts = new PolyUI.Btn("Account Switcher", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnRefreshSkins = new PolyUI.Btn("Refresh Ely.by Skins", PolyUI.Btn.GHOST);
 
@@ -88,7 +91,8 @@ public class OneMenuScreen extends Screen {
         this.cw = this.boxW - this.sidebarW - 24; this.contentBottom = this.boxY + this.boxH - 12;
 
         setRect(this.btnClose, this.boxX + this.boxW - 60, this.boxY + 8, 50, 22);
-        setRect(this.btnEditHud, this.boxX + this.boxW - 144, this.boxY + 8, 78, 22);
+        setRect(this.btnEditHud, this.boxX + this.boxW - 134, this.boxY + 8, 68, 22);
+        setRect(this.btnScripts, this.btnEditHud.x - 62, this.boxY + 8, 56, 22);
         for (int i = 0; i < 7; i++) this.tabY[i] = this.boxY + HEADER_H + 12 + i * 28;
 
         this.activeSearchBox = null; this.qpBox = null; this.msBox = null;
@@ -151,6 +155,7 @@ public class OneMenuScreen extends Screen {
         setRect(this.btnPhotoRes, this.cx + half + 8, py, this.cw - half - 8, 22);
         this.toggleSlots.add(new ToggleSlot(this.cx, py + 26, half, 22, "Hide HUD in Photo", PolyUI.SKY, () -> cfg.photoHideHud, () -> { cfg.photoHideHud = !cfg.photoHideHud; LiteConfig.save(); }));
         this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, py + 26, this.cw - half - 8, 22, "Enhance Vanilla F2", PolyUI.GREEN, () -> cfg.photoHookF2, () -> { cfg.photoHookF2 = !cfg.photoHookF2; LiteConfig.save(); }));
+        setRect(this.btnGallery, this.cx, py + 54, this.cw, 22);
     }
 
     private void initOverlaysTab(LiteConfig cfg) {
@@ -174,12 +179,13 @@ public class OneMenuScreen extends Screen {
     }
 
     private void initProfilesTab() {
-        int saveW = 72;
-        this.pnX = this.cx; this.pnY = this.cy + 18; this.pnW = this.cw - saveW - 6;
+        int saveW = 58, srvW = 74;
+        this.pnX = this.cx; this.pnY = this.cy + 18; this.pnW = this.cw - saveW - srvW - 10;
         this.profileBox = makeInput(this.pnX + 8, this.pnY + 7, this.pnW - 14, 24, "New profile name...", this.profileDraft);
         this.profileBox.setResponder(v -> this.profileDraft = v == null ? "" : v);
         this.addRenderableWidget(this.profileBox);
-        setRect(this.btnSaveProfile, this.pnX + this.pnW + 6, this.pnY, saveW, 22);
+        setRect(this.btnSaveProfile, this.pnX + this.pnW + 5, this.pnY, saveW, 22);
+        setRect(this.btnServerRules, this.btnSaveProfile.x + saveW + 5, this.pnY, srvW, 22);
         rebuildProfileSlots();
     }
 
@@ -202,7 +208,8 @@ public class OneMenuScreen extends Screen {
 
         setRect(this.btnAccounts, this.cx, this.cy + 148, half, 24);
         setRect(this.btnRefreshSkins, this.cx + half + 8, this.cy + 148, this.cw - half - 8, 24);
-        this.toggleSlots.add(new ToggleSlot(this.cx, this.cy + 180, this.cw, 24, "Still Panorama + Skin Clutches", PolyUI.SKY, () -> cfg.titleStillPano, () -> { cfg.titleStillPano = !cfg.titleStillPano; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, this.cy + 209, this.cw, 24, "Global PolyUI Widgets (All Mods)", PolyUI.ACCENT_HOVER, () -> cfg.globalPolyUi, () -> { cfg.globalPolyUi = !cfg.globalPolyUi; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, this.cy + 180, this.cw, 24, "Still Title Panorama", PolyUI.SKY, () -> cfg.titleStillPano, () -> { cfg.titleStillPano = !cfg.titleStillPano; LiteConfig.save(); }));
     }
 
     private EditBox makeInput(int x, int y, int w, int maxLen, String hint, String value) {
@@ -355,8 +362,8 @@ public class OneMenuScreen extends Screen {
         String brand = "LITECLIENT";
         g.text(this.font, brand, this.boxX + 24, this.boxY + 15, PolyUI.TEXT_PRIMARY, true);
         int pillX = this.boxX + 24 + this.font.width(brand) + 8;
-        if (pillX + 54 < this.btnEditHud.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "LiteMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x60));
-        this.btnEditHud.draw(g, this.font, mx, my, true, dt); this.btnClose.draw(g, this.font, mx, my, true, dt);
+        if (pillX + 54 < this.btnScripts.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "LiteMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x60));
+        this.btnScripts.draw(g, this.font, mx, my, true, dt); this.btnEditHud.draw(g, this.font, mx, my, true, dt); this.btnClose.draw(g, this.font, mx, my, true, dt);
 
         int tx = this.boxX + 8, tw = this.sidebarW - 16;
         for (int i = 0; i < 7; i++) {
@@ -434,6 +441,7 @@ public class OneMenuScreen extends Screen {
         g.text(this.font, "Photo Studio (F9 Key)", this.cx, this.cy + 174, PolyUI.AMBER, true);
         this.btnPhotoRes.draw(g, this.font, mx, my, true, dt);
         g.centeredText(this.font, "Res: " + com.liteclient.hud.LitePhotoMode.resName(cfg.photoResMode), this.btnPhotoRes.x + this.btnPhotoRes.w / 2, this.btnPhotoRes.y + 7, PolyUI.SKY);
+        this.btnGallery.draw(g, this.font, mx, my, true, dt);
     }
 
     private void renderOverlaysTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
@@ -469,6 +477,7 @@ public class OneMenuScreen extends Screen {
         if (!this.profileStatus.isEmpty()) g.text(this.font, this.profileStatus, this.cx + this.cw - this.font.width(this.profileStatus), this.cy + 4, PolyUI.ACCENT_HOVER, false);
         PolyUI.drawCard(g, this.pnX, this.pnY, this.pnW, 22, 6, PolyUI.INPUT_BG, this.profileBox != null && this.profileBox.isFocused() ? PolyUI.GREEN : PolyUI.BORDER, 0, false);
         this.btnSaveProfile.draw(g, this.font, mx, my, true, dt);
+        this.btnServerRules.draw(g, this.font, mx, my, true, dt);
         for (ProfileSlot ps : this.profileSlots) {
             boolean act = ps.name().equalsIgnoreCase(cfg.activeProfile);
             PolyUI.drawCard(g, this.cx, ps.y(), this.cw, PROF_ROW_H, 6, act ? PolyUI.CARD_SELECTED : PolyUI.CARD_BG, act ? PolyUI.GREEN : PolyUI.BORDER, PolyUI.SHEEN, act);
@@ -517,6 +526,7 @@ public class OneMenuScreen extends Screen {
         if (this.profileBox != null && !hit(mx, my, this.pnX, this.pnY, this.pnW, 22)) this.profileBox.setFocused(false);
         if (event.button() != 0) return false;
         if (this.btnClose.hit(mx, my)) { onClose(); return true; }
+        if (this.btnScripts.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteScriptsScreen(this)); return true; }
         if (this.btnEditHud.hit(mx, my)) { this.minecraft.gui.setScreen(new HudEditorScreen(this)); return true; }
         int tx = this.boxX + 8, tw = this.sidebarW - 16;
         for (int i = 0; i < 7; i++) if (hit(mx, my, tx, this.tabY[i], tw, 24)) { switchTab(Tab.values()[i]); return true; }
@@ -557,12 +567,14 @@ public class OneMenuScreen extends Screen {
         } else if (this.currentTab == Tab.PACKS) {
             if (this.btnZoomFov.hit(mx, my)) { cfg.zoomFovMultiplier = cfg.zoomFovMultiplier <= 0.16f ? 0.50f : (cfg.zoomFovMultiplier - 0.10f); LiteConfig.save(); return true; }
             if (this.btnPhotoRes.hit(mx, my)) { cfg.photoResMode = (cfg.photoResMode + 1) % 4; LiteConfig.save(); return true; }
+            if (this.btnGallery.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteScreenshotsScreen(this)); return true; }
         } else if (this.currentTab == Tab.OVERLAYS) {
             if (hit(mx, my, this.cx, this.fireY, this.cw, this.ovSlH)) { this.dragOverlay = 0; setOverlayFromMouse(0, mx); return true; }
             if (hit(mx, my, this.cx, this.shieldY, this.cw, this.ovSlH)) { this.dragOverlay = 1; setOverlayFromMouse(1, mx); return true; }
             if (this.btnChatLimit.hit(mx, my)) { cfg.chatHistoryLimit = cfg.chatHistoryLimit >= 2000 ? 100 : (cfg.chatHistoryLimit >= 1000 ? 2000 : (cfg.chatHistoryLimit >= 500 ? 1000 : 500)); LiteConfig.save(); return true; }
             if (this.btnClearChat.hit(mx, my)) { if (this.minecraft != null) this.minecraft.gui.hud.getChat().clearMessages(false); return true; }
         } else if (this.currentTab == Tab.PROFILES) {
+            if (this.btnServerRules.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteServerProfilesScreen(this)); return true; }
             if (this.btnSaveProfile.hit(mx, my)) {
                 String n = this.profileBox != null ? this.profileBox.getValue() : this.profileDraft;
                 if (ProfileManager.saveProfile(n)) { this.profileDraft = ""; if (this.profileBox != null) this.profileBox.setValue(""); this.profileStatus = "Saved!"; rebuildProfileSlots(); }

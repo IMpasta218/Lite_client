@@ -40,6 +40,7 @@ public abstract class ChatComponentMixin {
         if (!cfg.compactChat || message == null || this.allMessages.isEmpty()) return message;
         String incoming = message.getString();
         if (incoming.trim().isEmpty()) return message;
+        com.liteclient.script.LiteScriptEngine.onChat(net.minecraft.client.Minecraft.getInstance(), incoming);
 
         int limit = Math.min(this.allMessages.size(), Math.max(1, cfg.compactChatWindow));
         for (int i = 0; i < limit; i++) {

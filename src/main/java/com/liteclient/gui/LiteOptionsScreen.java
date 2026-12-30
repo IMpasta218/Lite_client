@@ -151,7 +151,7 @@ public class LiteOptionsScreen extends Screen {
         addCat(ix, y, iw, "Language", PolyUI.SKY, () -> new LiteLanguageScreen(this, this.options, this.minecraft.getLanguageManager())); y += CAT_H + CAT_GAP;
         addCat(ix, y, iw, "Chat Settings", PolyUI.AMBER, () -> new LiteChatScreen(this, this.options));
         addCat(ix, y, iw, "Theme & Colors", PolyUI.ACCENT, () -> new LiteThemeScreen(this));
-        addCat(ix, y, iw, "Accessibility", PolyUI.VIOLET, () -> new AccessibilityOptionsScreen(this, this.options));
+        addCat(ix, y, iw, "Accessibility", PolyUI.VIOLET, () -> new LiteAccessibilityScreen(this, this.options));
 
         int n = this.categories.size();
         int availH = Math.max(80, this.bodyH - 26);

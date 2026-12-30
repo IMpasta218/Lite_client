@@ -275,6 +275,9 @@ public class LiteSingleplayerScreen extends Screen {
     private void playSelected() {
         WorldEntry sel = getSelected();
         if (sel == null || sel.summary.isLocked() || sel.summary.isDisabled()) return;
+        com.liteclient.config.LiteConfig lc = com.liteclient.config.LiteConfig.get();
+        lc.lastPlayedType = 1; lc.lastPlayedName = sel.name; lc.lastPlayedTarget = sel.id;
+        com.liteclient.config.LiteConfig.save();
         this.minecraft.createWorldOpenFlows().openWorld(sel.id, () -> this.minecraft.gui.setScreen(this));
     }
 

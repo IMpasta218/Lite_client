@@ -237,6 +237,7 @@ public final class LiteHudRenderer {
             count++;
         }
         renderConnectedGroups(graphics, mc, count, cfg.hudBgAlpha);
+        com.liteclient.script.LiteScriptEngine.renderHuds(graphics, mc, cfg.hudBgAlpha);
         LitePhotoMode.renderToast(graphics, mc);
     }
 

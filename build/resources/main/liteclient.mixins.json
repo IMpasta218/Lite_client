@@ -22,7 +22,14 @@
     "ItemInHandRendererMixin",
     "ChatComponentMixin",
     "ChatPlusMixin",
-    "ScreenshotMixin"
+    "ScreenshotMixin",
+    "PlayerSkinWidgetAccessor",
+    "AbstractButtonMixin",
+    "AbstractSliderButtonMixin",
+    "CheckboxMixin",
+    "EditBoxMixin",
+    "SharedZipFileAccessAccessor",
+    "FilePackResourcesMixin"
   ],
   "injectors": {
     "defaultRequire": 1

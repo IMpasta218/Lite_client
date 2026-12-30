@@ -1,6 +1,7 @@
 package com.liteclient.gui;
 
 import com.liteclient.config.LiteConfig;
+import com.liteclient.config.LitePackPinManager;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -37,6 +38,7 @@ public class LitePackScreen extends Screen {
     private final Map<String, String> fileToFolder = new HashMap<>();
     private final Set<String> allFolders = new HashSet<>();
     private final List<String> selectedIds = new ArrayList<>();
+    private final List<String> initialSelectedIds = new ArrayList<>();
     private final List<AvailItem> availItems = new ArrayList<>();
 
     private String currentFolder = "", query = "", statusMsg = "";
@@ -123,6 +125,11 @@ public class LitePackScreen extends Screen {
             this.packIndex.put(id, new PackMeta(id, title, desc, folder, (title + " " + desc + " " + folder).toLowerCase(Locale.ROOT), compat, locked));
         }
         for (String id : this.repo.getSelectedIds()) if (this.packIndex.containsKey(id)) this.selectedIds.add(id);
+        this.initialSelectedIds.clear(); this.initialSelectedIds.addAll(this.selectedIds);
+        LitePackPinManager.pruneUnpinned();
+        for (PackMeta m : this.packIndex.values()) {
+            if (LitePackPinManager.isPinned(m.id)) LitePackPinManager.preloadOneAsync(m.id, resolvePackPath(m));
+        }
         rebuildAvailable();
     }
 
@@ -152,7 +159,7 @@ public class LitePackScreen extends Screen {
         if (!this.query.isEmpty()) {
             List<PackMeta> hits = new ArrayList<>();
             for (PackMeta m : this.packIndex.values()) if (!selSet.contains(m.id) && m.hay.contains(this.query)) hits.add(m);
-            hits.sort(Comparator.comparing(m -> m.title, String.CASE_INSENSITIVE_ORDER));
+            hits.sort(Comparator.comparing((PackMeta m) -> !LitePackPinManager.isPinned(m.id)).thenComparing(m -> m.title, String.CASE_INSENSITIVE_ORDER));
             for (PackMeta m : hits) this.availItems.add(new AvailItem(false, "", m, 0));
         } else {
             if (!this.currentFolder.isEmpty()) this.availItems.add(new AvailItem(true, "..", null, -1));
@@ -172,7 +179,7 @@ public class LitePackScreen extends Screen {
             }
             List<PackMeta> packs = new ArrayList<>();
             for (PackMeta m : this.packIndex.values()) if (!selSet.contains(m.id) && m.folder.equals(this.currentFolder)) packs.add(m);
-            packs.sort(Comparator.comparing(m -> m.title, String.CASE_INSENSITIVE_ORDER));
+            packs.sort(Comparator.comparing((PackMeta m) -> !LitePackPinManager.isPinned(m.id)).thenComparing(m -> m.title, String.CASE_INSENSITIVE_ORDER));
             for (PackMeta m : packs) this.availItems.add(new AvailItem(false, "", m, 0));
         }
         int viewH = this.bodyH - 22;
@@ -201,7 +208,17 @@ public class LitePackScreen extends Screen {
         if (open && this.searchBox != null) this.searchBox.setFocused(false);
     }
 
+    private Path resolvePackPath(PackMeta m) {
+        if (m == null || !m.id.startsWith("file/")) return null;
+        String fn = m.id.substring(5);
+        return (m.folder.isEmpty() ? this.rootDir : this.rootDir.resolve(m.folder)).resolve(fn);
+    }
+
     private void applyAndClose() {
+        if (this.selectedIds.equals(this.initialSelectedIds)) {
+            this.minecraft.gui.setScreen(this.parent);
+            return;
+        }
         this.repo.setSelected(this.selectedIds);
         this.options.updateResourcePacks(this.repo);
         this.options.save();
@@ -230,6 +247,14 @@ public class LitePackScreen extends Screen {
         PolyUI.drawCard(g, this.panelX, this.headerY, this.panelW, HEADER_H, 8, PolyUI.SURFACE, PolyUI.BORDER, PolyUI.SHEEN, !cfg.lowSpecMode);
         PolyUI.drawGlowDot(g, this.panelX + 12, this.headerY + 16, PolyUI.AMBER);
         g.text(this.font, "Resource Packs", this.panelX + 22, this.headerY + 15, PolyUI.TEXT_PRIMARY, true);
+        int pc = LitePackPinManager.getPinnedCount();
+        if (pc > 0) {
+            String pt = "★ " + pc + " (" + LitePackPinManager.getUsageLabel() + ")";
+            int px = this.panelX + 22 + this.font.width("Resource Packs") + 8;
+            if (px + this.font.width(pt) + 14 < this.btnGetPacks.x - 4) {
+                PolyUI.drawPill(g, this.font, px, this.headerY + 11, 16, pt, PolyUI.AMBER, PolyUI.withAlpha(PolyUI.AMBER, 0x22), PolyUI.withAlpha(PolyUI.AMBER, 0x6A));
+            }
+        }
         this.btnGetPacks.draw(g, this.font, mx, my, !this.creatingFolder, dt);
         this.btnNewFolder.draw(g, this.font, mx, my, !this.creatingFolder, dt);
         this.btnVanilla.draw(g, this.font, mx, my, !this.creatingFolder, dt);
@@ -289,6 +314,8 @@ public class LitePackScreen extends Screen {
                     g.text(this.font, this.font.plainSubstrByWidth(m.title, cw - 42), x + 23, ry + 7, PolyUI.TEXT_PRIMARY, true);
                     String sub = (!this.query.isEmpty() && !m.folder.isEmpty() ? "[" + m.folder + "] " : "") + m.desc;
                     g.text(this.font, this.font.plainSubstrByWidth(sub, cw - 42), x + 23, ry + 20, PolyUI.TEXT_DIM, false);
+                    boolean pinned = LitePackPinManager.isPinned(m.id);
+                    g.centeredText(this.font, pinned ? "★" : "☆", x + cw - 17, ry + 14, pinned ? PolyUI.AMBER : PolyUI.TEXT_DIM);
                     g.centeredText(this.font, "+", x + cw - 4, ry + 14, hov ? PolyUI.GREEN : PolyUI.TEXT_MUTED);
                 }
             } else {
@@ -340,6 +367,13 @@ public class LitePackScreen extends Screen {
                     else this.currentFolder = this.currentFolder.isEmpty() ? it.folderLabel : this.currentFolder + "/" + it.folderLabel;
                     this.leftScroll = 0; rebuildAvailable();
                 } else {
+                    int lcW = this.leftW - (this.leftMax > 0 ? 16 : 12);
+                    if (mx >= this.leftX + lcW - 24 && mx < this.leftX + lcW - 10) {
+                        boolean now = LitePackPinManager.togglePin(it.meta.id, resolvePackPath(it.meta));
+                        this.statusMsg = (now ? "Pinned & preloaded: " : "Unpinned: ") + it.meta.title;
+                        rebuildAvailable();
+                        return true;
+                    }
                     this.selectedIds.add(0, it.meta.id); rebuildAvailable();
                 }
                 return true;

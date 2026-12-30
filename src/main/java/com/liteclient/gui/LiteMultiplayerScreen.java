@@ -262,6 +262,9 @@ public class LiteMultiplayerScreen extends Screen {
 
     private void connect(ServerData data) {
         if (data == null || data.ip == null || !ServerAddress.isValidAddress(data.ip)) return;
+        com.liteclient.config.LiteConfig lc = com.liteclient.config.LiteConfig.get();
+        lc.lastPlayedType = 2; lc.lastPlayedName = (data.name == null || data.name.isEmpty()) ? data.ip : data.name; lc.lastPlayedTarget = data.ip;
+        com.liteclient.config.LiteConfig.save();
         ConnectScreen.startConnecting(this, this.minecraft, ServerAddress.parseString(data.ip), data, false, null);
     }
 

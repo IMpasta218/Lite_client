@@ -81,7 +81,7 @@ public final class LitePhotoMode {
         };
     }
 
-    private static void showToast(String title, String sub) {
+    public static void showToast(String title, String sub) {
         toastTitle = title; toastSub = sub;
         toastUntilMs = System.currentTimeMillis() + 3600L;
     }

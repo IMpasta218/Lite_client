@@ -5,7 +5,9 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public class LiteConfig {
@@ -36,10 +38,16 @@ public class LiteConfig {
     public int hudBgAlpha = 153;
     public String quickPlayServer = "localhost";
     public String microsoftClientId = "";
+    public String pinnedPanorama = "";
+    public List<String> pinnedPacks = new ArrayList<>();
+    public int lastPlayedType = 0;
+    public String lastPlayedName = "";
+    public String lastPlayedTarget = "";
     public String curseForgeApiKey = "";
     public int themeAccent = 0x3B6FF5;
     public int themeBg = 0x0A0D14;
     public boolean themeBackdropGlow = true;
+    public boolean globalPolyUi = true;
     public float lowFireOffset = 0.0f;
     public float lowShieldOffset = 0.0f;
     public int chatHistoryLimit = 1000;
@@ -65,6 +73,7 @@ public class LiteConfig {
     public int titleQpOffsetX = 0;
     public int titleQpOffsetY = 0;
     public Map<String, HudWidgetConfig> hudWidgets = new LinkedHashMap<>();
+    public Map<String, String> serverProfiles = new LinkedHashMap<>();
 
     public static LiteConfig get() { return INSTANCE; }
 
@@ -82,6 +91,8 @@ public class LiteConfig {
                 if (loaded.microsoftClientId == null) loaded.microsoftClientId = "";
                 if (loaded.curseForgeApiKey == null) loaded.curseForgeApiKey = "";
                 if (loaded.hudWidgets == null) loaded.hudWidgets = new LinkedHashMap<>();
+                if (loaded.serverProfiles == null) loaded.serverProfiles = new LinkedHashMap<>();
+                if (loaded.pinnedPacks == null) loaded.pinnedPacks = new ArrayList<>();
                 loaded.zoomFovMultiplier = Math.max(0.10f, Math.min(0.80f, loaded.zoomFovMultiplier));
                 loaded.hudBgAlpha = Math.max(0, Math.min(255, loaded.hudBgAlpha));
                 INSTANCE = loaded;
