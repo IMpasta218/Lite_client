@@ -78,6 +78,32 @@ public class LiteConfig {
     public int titleSkinOffsetY = 0;
     public int titleQpOffsetX = 0;
     public int titleQpOffsetY = 0;
+    // OverflowParticles
+    public boolean opEnabled = true;
+    public boolean opAlwaysCrit = false;
+    public boolean opAlwaysSharp = false;
+    public boolean opHideBlockBreak = false;
+    public boolean opHideExplosions = false;
+    public boolean opHideRain = false;
+    public boolean opHidePortal = false;
+    public boolean opHideSmoke = false;
+    public boolean opFullbright = false;
+    public float opScale = 1.0f;
+    public int opMultiplier = 1;
+    // Chatting / Chat Tweaks
+    public boolean chatPersist = false;
+    public boolean chatShiftUp = false;
+    public boolean chatCopyDelete = true;
+    // Lightweight PolyBlur
+    public boolean blurEnabled = false;
+    public float blurStrength = 0.35f;
+    public int blurStyle = 1; // 0=Soft Blur, 1=Turn Vignette, 2=Speed Focus, 3=Hybrid
+    public boolean blurTurnOnly = true;
+    public float blurTurnThreshold = 0.25f;
+    public boolean blurHideInGui = true;
+    public int guiThemeMode = 0; // 0=Vanilla, 1=Dark, 2=Light, 3=Glass Dark, 4=Glass Light
+    public boolean instantCombatFlush = true;
+    public boolean noMissDelay = false;
     public Map<String, HudWidgetConfig> hudWidgets = new LinkedHashMap<>();
     public Map<String, String> serverProfiles = new LinkedHashMap<>();
 

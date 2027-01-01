@@ -10,7 +10,9 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.SourceDataLine;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 
 public final class LiteLocalAudio {
@@ -162,5 +164,37 @@ public final class LiteLocalAudio {
             buf[i] = (byte) (s & 0xFF);
             buf[i + 1] = (byte) ((s >>> 8) & 0xFF);
         }
+    }
+
+    public static Path extractAudioFromMp4(Path mp4, Path outDir) {
+        if (mp4 == null || !Files.isRegularFile(mp4)) return null;
+        try {
+            Files.createDirectories(outDir);
+            String fn = mp4.getFileName().toString();
+            int dot = fn.lastIndexOf('.');
+            String base = (dot > 0 ? fn.substring(0, dot) : fn).trim();
+            if (base.isEmpty()) base = "track";
+            for (int pass = 0; pass < 2; pass++) {
+                String ext = pass == 0 ? ".ogg" : ".wav";
+                Path dst = outDir.resolve(base + ext);
+                for (int i = 1; Files.exists(dst); i++) dst = outDir.resolve(base + "_" + i + ext);
+                Path tmp = outDir.resolve("." + base + "_" + System.nanoTime() + ".tmp" + ext);
+                try {
+                    ProcessBuilder pb = pass == 0
+                            ? new ProcessBuilder("ffmpeg", "-v", "error", "-y", "-i", mp4.toAbsolutePath().toString(), "-vn", "-c:a", "libvorbis", "-q:a", "5", tmp.toAbsolutePath().toString())
+                            : new ProcessBuilder("ffmpeg", "-v", "error", "-y", "-i", mp4.toAbsolutePath().toString(), "-vn", "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", tmp.toAbsolutePath().toString());
+                    int code = pb.start().waitFor();
+                    if (code == 0 && Files.isRegularFile(tmp) && Files.size(tmp) > 0L) {
+                        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+                        try { Files.deleteIfExists(mp4); } catch (Throwable ignored) {}
+                        return dst;
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    try { Files.deleteIfExists(tmp); } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 }

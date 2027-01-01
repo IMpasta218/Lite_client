@@ -70,10 +70,10 @@ public class LiteTitleScreen extends Screen {
         this.pad = Math.max(10, Math.min(14, this.width / 50));
 
         // Floating sidebar (Left or Right from Title Layout settings)
+        this.railW = this.width >= 520 ? 160 : (this.width >= 400 ? 132 : 112);
         this.railX = cfg.titleSidebarRight ? (this.width - this.pad - this.railW) : this.pad;
         this.railY = this.pad;
         this.railH = Math.max(120, this.height - this.pad * 2);
-        this.railW = this.width >= 520 ? 160 : (this.width >= 400 ? 132 : 112);
 
         int btnX = this.railX + 10;
         int btnW = this.railW - 20;
@@ -192,12 +192,13 @@ public class LiteTitleScreen extends Screen {
         if (this.quickPlayBox == null) return;
         String ip = this.quickPlayBox.getValue().trim();
         if (ip.isEmpty()) return;
-        LiteConfig cfg = LiteConfig.get();
-        cfg.quickPlayServer = ip;
-        cfg.lastPlayedType = 2; cfg.lastPlayedName = ip; cfg.lastPlayedTarget = ip;
-        LiteConfig.save();
         try {
-            ConnectScreen.startConnecting(this, this.minecraft, ServerAddress.parseString(ip), new ServerData("Quickplay", ip, ServerData.Type.OTHER), false, null);
+            ServerAddress addr = ServerAddress.parseString(ip);
+            LiteConfig cfg = LiteConfig.get();
+            cfg.quickPlayServer = ip;
+            cfg.lastPlayedType = 2; cfg.lastPlayedName = ip; cfg.lastPlayedTarget = ip;
+            LiteConfig.save();
+            ConnectScreen.startConnecting(this, this.minecraft, addr, new ServerData("Quickplay", ip, ServerData.Type.OTHER), false, null);
         } catch (Exception ignored) {}
     }
 
@@ -228,7 +229,8 @@ public class LiteTitleScreen extends Screen {
             float targetPx = (!cfg.titleStillPano && this.width > 0) ? ((mouseX / (float) this.width) - 0.5f) * 28.0f : 0.0f;
             this.panoParallax += (targetPx - this.panoParallax) * Math.min(1.0f, dt * 5.0f);
             acc.liteclient$setShouldSpin(false);
-            acc.liteclient$setSpin((this.panoSpin + this.panoParallax) % 360.0f);
+            float rawSpin = (this.panoSpin + this.panoParallax) % 360.0f;
+            acc.liteclient$setSpin(rawSpin < 0.0f ? rawSpin + 360.0f : rawSpin);
             this.extractPanorama(g, delta);
 
             // Soft theme-tinted wash so sidebar, Quickplay & floating skin stay crisp
@@ -251,10 +253,10 @@ public class LiteTitleScreen extends Screen {
         g.text(this.font, this.font.plainSubstrByWidth(sub, this.railW - 24), this.railX + 12, this.railY + 28, PolyUI.TEXT_DIM, false);
         g.fill(this.railX + 12, this.railY + 42, this.railX + this.railW - 12, this.railY + 43, PolyUI.BORDER);
 
-        for (int i = 0; i < 6; i++) this.allBtns[i].draw(g, this.font, mouseX, mouseY, true, dt);
+        for (int i = 0; i < 6; i++) this.allBtns[i].draw(g, this.font, mouseX, mouseY, !this.ctxOpen, dt);
 
         // Top-right rounded pills (Friends & Account)
-        float fTgt = hit(mouseX, mouseY, this.fX, this.fY, this.fW, this.fH) ? 1.0f : 0.0f;
+        float fTgt = !this.ctxOpen && hit(mouseX, mouseY, this.fX, this.fY, this.fW, this.fH) ? 1.0f : 0.0f;
         this.fHover += (fTgt - this.fHover) * Math.min(1.0f, dt * 14.0f);
         int fBg = PolyUI.lerpColor(PolyUI.SURFACE, 0xFF1A2540, this.fHover);
         int fBd = PolyUI.lerpColor(PolyUI.BORDER, PolyUI.SKY, this.fHover);
@@ -262,7 +264,7 @@ public class LiteTitleScreen extends Screen {
         PolyUI.drawGlowDot(g, this.fX + 8, this.fY + (this.fH - 5) / 2, PolyUI.SKY);
         g.text(this.font, this.font.plainSubstrByWidth(this.fLabel, this.fW - 24), this.fX + 18, this.fY + (this.fH - 8) / 2, PolyUI.TEXT_PRIMARY, false);
 
-        float pTgt = hit(mouseX, mouseY, this.pX, this.pY, this.pW, this.pH) ? 1.0f : 0.0f;
+        float pTgt = !this.ctxOpen && hit(mouseX, mouseY, this.pX, this.pY, this.pW, this.pH) ? 1.0f : 0.0f;
         this.pHover += (pTgt - this.pHover) * Math.min(1.0f, dt * 14.0f);
         int pBg = PolyUI.lerpColor(PolyUI.SURFACE, PolyUI.withAlpha(this.pCol, 0x2E), this.pHover);
         int pBd = PolyUI.lerpColor(PolyUI.withAlpha(this.pCol, 0x70), this.pCol, this.pHover);
@@ -280,7 +282,7 @@ public class LiteTitleScreen extends Screen {
 
         boolean qpFocused = this.quickPlayBox != null && this.quickPlayBox.isFocused();
         PolyUI.drawCard(g, this.inputX, this.inputY, this.inputW, this.inputH, 6, PolyUI.INPUT_BG, qpFocused ? PolyUI.ACCENT : PolyUI.BORDER, 0, false);
-        this.btnQuick.draw(g, this.font, mouseX, mouseY, true, dt);
+        this.btnQuick.draw(g, this.font, mouseX, mouseY, !this.ctxOpen, dt);
         }
 
         // Floating player skin directly on the panorama with soft ground shadow
@@ -292,7 +294,7 @@ public class LiteTitleScreen extends Screen {
 
         if (!cfg.lowSpecMode) {
             String skyTxt = "Sky: " + LitePanoramaManager.getCurrentName();
-            boolean sh = hit(mouseX, mouseY, this.skyX, this.skyY, this.skyW, 16);
+            boolean sh = !this.ctxOpen && hit(mouseX, mouseY, this.skyX, this.skyY, this.skyW, 16);
             PolyUI.drawPill(g, this.font, this.skyX, this.skyY, 16, skyTxt, sh ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, PolyUI.withAlpha(PolyUI.BG_BASE, 0xC8), sh ? PolyUI.ACCENT : PolyUI.BORDER);
         }
         super.extractRenderState(g, mouseX, mouseY, delta);
@@ -319,7 +321,7 @@ public class LiteTitleScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
         if (this.ctxOpen) {
-            if (event.button() == 0 && hit(mx, my, this.ctxX, this.ctxY, this.ctxW, 5 * 18 + 8)) {
+            if (event.button() == 0 && hit(mx, my, this.ctxX + 4, this.ctxY + 4, this.ctxW - 8, 5 * 18)) {
                 int idx = (int) ((my - (this.ctxY + 4)) / 18);
                 LiteConfig c = LiteConfig.get();
                 if (idx == 0) { c.titleStillPano = !c.titleStillPano; LiteConfig.save(); }
@@ -337,10 +339,15 @@ public class LiteTitleScreen extends Screen {
             this.ctxY = (int) Math.min(this.height - (5 * 18 + 14), Math.max(6, my));
             this.ctxOpen = true; return true;
         }
-        if (event.button() == 0 && this.extras.handleClick(this, this.minecraft, mx, my, this.skinCardX, this.skinCardY, this.skinCardW, this.skinCardH)) return true;
+        if (event.button() == 0 && this.extras.handleClick(this, this.minecraft, mx, my, this.skinCardX, this.skinCardY, this.skinCardW, this.skinCardH, this.showSkinCard)) return true;
         if (super.mouseClicked(event, doubleClick)) return true;
 
-        if (this.quickPlayBox != null && !hit(mx, my, this.inputX, this.inputY, this.inputW, this.inputH)) {
+        if (this.quickPlayBox != null && LiteConfig.get().titleShowQuickplay && hit(mx, my, this.inputX, this.inputY, this.inputW, this.inputH)) {
+            this.setFocused(this.quickPlayBox);
+            this.quickPlayBox.setFocused(true);
+            return true;
+        }
+        if (this.quickPlayBox != null) {
             this.quickPlayBox.setFocused(false);
         }
         if (event.button() != 0) return false;
@@ -356,7 +363,7 @@ public class LiteTitleScreen extends Screen {
         if (!LiteConfig.get().lowSpecMode && hit(mx, my, this.skyX, this.skyY, this.skyW, 16)) { LitePanoramaManager.cycle(); this.minecraft.reloadResourcePacks(); return true; }
         if (hit(mx, my, this.pX, this.pY, this.pW, this.pH)) { this.minecraft.gui.setScreen(new AccountSwitcherScreen(this)); return true; }
         if (!LiteConfig.get().lowSpecMode && !hit(mx, my, this.railX, this.railY, this.railW, this.railH)
-                && !hit(mx, my, this.qpCardX, this.qpCardY, this.qpCardW, this.qpCardH)) {
+                && !(LiteConfig.get().titleShowQuickplay && hit(mx, my, this.qpCardX, this.qpCardY, this.qpCardW, this.qpCardH))) {
             this.draggingPano = true;
             this.lastDragX = mx;
             this.panoVel = 0.0f;
@@ -367,8 +374,8 @@ public class LiteTitleScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (event.key() == GLFW.GLFW_KEY_ESCAPE) { if (this.quickPlayBox != null) this.quickPlayBox.setFocused(false); return true; }
-        if (this.quickPlayBox != null && this.quickPlayBox.isFocused()
+        if (event.key() == GLFW.GLFW_KEY_ESCAPE) { if (this.ctxOpen) { this.ctxOpen = false; return true; } if (this.quickPlayBox != null) this.quickPlayBox.setFocused(false); return true; }
+        if (LiteConfig.get().titleShowQuickplay && this.quickPlayBox != null && this.quickPlayBox.isFocused()
                 && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
             quickConnect();
             return true;
@@ -405,6 +412,7 @@ public class LiteTitleScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double sx, double sy) {
+        if (this.ctxOpen) return true;
         if (this.showSkinCard && this.extras.handleScroll(mx, my, sy, this.skinCardX, this.skinCardY, this.skinCardW, this.skinCardH)) return true;
         return super.mouseScrolled(mx, my, sx, sy);
     }

@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
 public final class LiteMusicTab {
     private static final int ROW_H = 23, GAP = 4, STEP = ROW_H + GAP;
     private static final String[] REPEAT_TXT = {"Rpt: Off", "Rpt: All", "Rpt: One"};
-    private static final Set<String> AUDIO_EXT = Set.of(".wav", ".aiff", ".au", ".ogg", ".mp3", ".flac", ".m4a", ".opus", ".aac", ".wma");
+    private static final Set<String> AUDIO_EXT = Set.of(".wav", ".aiff", ".au", ".ogg", ".mp3", ".flac", ".m4a", ".opus", ".aac", ".wma", ".mp4");
 
     private String playlist = PlaylistManager.PL_ALL, search = "", newListDraft = "", status = "";
     private int page = 0;
@@ -131,15 +131,15 @@ public final class LiteMusicTab {
             try {
                 String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
                 if (os.contains("win")) {
-                    String ps = "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect=$true; $d.Title='Select Audio Files'; $d.Filter='Audio|*.wav;*.ogg;*.mp3;*.flac;*.m4a;*.opus;*.aiff;*.au|All|*.*'; if($d.ShowDialog() -eq 'OK'){$d.FileNames}";
+                    String ps = "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect=$true; $d.Title='Select Audio Files'; $d.Filter='Audio|*.wav;*.ogg;*.mp3;*.flac;*.m4a;*.opus;*.aiff;*.au;*.mp4|MP4 Video|*.mp4|All|*.*'; if($d.ShowDialog() -eq 'OK'){$d.FileNames}";
                     readPaths(picked, "powershell.exe", "-NoProfile", "-STA", "-Command", ps);
                 } else if (os.contains("mac")) {
                     readPaths(picked, "osascript", "-e", "set fs to choose file with prompt \"Select Audio Files\" with multiple selections allowed", "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e", "set out to out & POSIX path of f & linefeed", "-e", "end repeat", "-e", "out");
                 } else {
                     if (cmdExists("zenity")) {
-                        readPaths(picked, "zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Select Audio Files", "--file-filter=Audio files | *.wav *.ogg *.mp3 *.flac *.m4a *.opus *.aiff *.au");
+                        readPaths(picked, "zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Select Audio Files", "--file-filter=Audio files | *.wav *.ogg *.mp3 *.flac *.m4a *.opus *.aiff *.au *.mp4");
                     } else if (cmdExists("kdialog")) {
-                        readPaths(picked, "kdialog", "--getopenfilename", "--multiple", "--separate-output", System.getProperty("user.home"), "*.wav *.ogg *.mp3 *.flac *.m4a *.opus *.aiff *.au");
+                        readPaths(picked, "kdialog", "--getopenfilename", "--multiple", "--separate-output", System.getProperty("user.home"), "*.wav *.ogg *.mp3 *.flac *.m4a *.opus *.aiff *.au *.mp4");
                     } else {
                         Files.createDirectories(PlaylistManager.MUSIC_DIR);
                         new ProcessBuilder("xdg-open", PlaylistManager.MUSIC_DIR.toAbsolutePath().toString()).start();
@@ -154,10 +154,21 @@ public final class LiteMusicTab {
                         String fn = src.getFileName().toString(), low = fn.toLowerCase(Locale.ROOT);
                         int dot = low.lastIndexOf('.');
                         if (dot < 0 || !AUDIO_EXT.contains(low.substring(dot))) continue;
-                        Path dst = PlaylistManager.MUSIC_DIR.resolve(fn);
-                        Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
-                        if (!PlaylistManager.isBuiltin(targetPl)) PlaylistManager.addTrackToPlaylist(targetPl, "file:" + fn);
-                        added++;
+                        if (low.endsWith(".mp4")) {
+                            mc.execute(() -> this.status = "Extracting audio from " + fn + "...");
+                            Path extracted = LiteLocalAudio.extractAudioFromMp4(src, PlaylistManager.MUSIC_DIR);
+                            if (extracted != null) {
+                                if (!PlaylistManager.isBuiltin(targetPl)) PlaylistManager.addTrackToPlaylist(targetPl, "file:" + extracted.getFileName().toString());
+                                added++;
+                            } else {
+                                mc.execute(() -> this.status = "FFmpeg failed/missing — kept " + fn);
+                            }
+                        } else {
+                            Path dst = PlaylistManager.MUSIC_DIR.resolve(fn);
+                            Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
+                            if (!PlaylistManager.isBuiltin(targetPl)) PlaylistManager.addTrackToPlaylist(targetPl, "file:" + fn);
+                            added++;
+                        }
                     }
                 }
                 final int cnt = added; final boolean fb = openedFallback;
@@ -289,7 +300,15 @@ public final class LiteMusicTab {
         if (this.btnAllView.hit(mx, my) || this.btnPlCycle.hit(mx, my)) { this.showPlaylists = !this.showPlaylists; this.page = 0; rebuildList(); return true; }
         if (this.btnAddFile.enabled && this.btnAddFile.hit(mx, my)) { openFilePicker(mc); return true; }
         if (this.btnPlDel.enabled && this.btnPlDel.hit(mx, my)) { PlaylistManager.deletePlaylist(this.playlist); this.playlist = PlaylistManager.PL_ALL; this.page = 0; this.status = "Playlist deleted"; rebuildList(); return true; }
-        if (this.btnRefresh.hit(mx, my)) { PlaylistManager.scanLocalFiles(); rebuildList(); this.status = "Found " + PlaylistManager.getLocalFiles().size() + " local files"; return true; }
+        if (this.btnRefresh.hit(mx, my)) {
+            this.status = "Scanning & converting any MP4s...";
+            CompletableFuture.runAsync(() -> {
+                int conv = PlaylistManager.extractPendingMp4s();
+                PlaylistManager.scanLocalFiles();
+                mc.execute(() -> { rebuildList(); this.status = (conv > 0 ? "Converted " + conv + " MP4(s) • " : "") + PlaylistManager.getLocalFiles().size() + " local tracks"; });
+            });
+            return true;
+        }
         if (this.btnPlAdd.hit(mx, my)) {
             String n = this.newListBox != null ? this.newListBox.getValue() : this.newListDraft;
             if (PlaylistManager.createPlaylist(n)) { this.playlist = d.lastCustomPlaylist; this.newListDraft = ""; if (this.newListBox != null) this.newListBox.setValue(""); this.showPlaylists = false; this.status = "Created " + this.playlist; rebuildList(); }

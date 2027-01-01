@@ -134,21 +134,28 @@ public final class LiteTitleExtras {
         PolyUI.drawPill(g, font, x + w - pw - 8, y + 8, 16, "Resume", hov ? PolyUI.TEXT_PRIMARY : acc, PolyUI.withAlpha(acc, hov ? 0x55 : 0x22), PolyUI.withAlpha(acc, 0x80));
         int maxT = Math.max(40, w - pw - 36);
         g.text(font, "JUMP BACK IN • " + tag, x + 20, y + 6, PolyUI.TEXT_DIM, false);
-        g.text(font, font.plainSubstrByWidth(cfg.lastPlayedName.isEmpty() ? cfg.lastPlayedTarget : cfg.lastPlayedName, maxT), x + 20, y + 17, PolyUI.TEXT_PRIMARY, true);
+        String rName = (cfg.lastPlayedName == null || cfg.lastPlayedName.isEmpty()) ? cfg.lastPlayedTarget : cfg.lastPlayedName;
+        g.text(font, font.plainSubstrByWidth(rName, maxT), x + 20, y + 17, PolyUI.TEXT_PRIMARY, true);
     }
 
     public boolean handleClick(Screen screen, Minecraft mc, double mx, double my, int cardX, int cardY, int cardW, int cardH) {
+        return handleClick(screen, mc, mx, my, cardX, cardY, cardW, cardH, true);
+    }
+
+    public boolean handleClick(Screen screen, Minecraft mc, double mx, double my, int cardX, int cardY, int cardW, int cardH, boolean showSkin) {
         if (this.resumeVisible && hit(mx, my, this.resumeX, this.resumeY, this.resumeW, this.resumeH)) {
             LiteConfig cfg = LiteConfig.get();
             if (cfg.lastPlayedType == 1) {
                 mc.createWorldOpenFlows().openWorld(cfg.lastPlayedTarget, () -> mc.gui.setScreen(screen));
             } else if (cfg.lastPlayedType == 2) {
-                try { ConnectScreen.startConnecting(screen, mc, ServerAddress.parseString(cfg.lastPlayedTarget), new ServerData(cfg.lastPlayedName, cfg.lastPlayedTarget, ServerData.Type.OTHER), false, null); }
+                String rName = (cfg.lastPlayedName == null || cfg.lastPlayedName.isEmpty()) ? cfg.lastPlayedTarget : cfg.lastPlayedName;
+                try { ConnectScreen.startConnecting(screen, mc, ServerAddress.parseString(cfg.lastPlayedTarget), new ServerData(rName, cfg.lastPlayedTarget, ServerData.Type.OTHER), false, null); }
                 catch (Exception ignored) {}
             }
             return true;
         }
-        if (this.wardAlpha > 0.2f && hit(mx, my, this.wardX, this.wardY, this.wardW, this.wardH)) {
+        if (!showSkin) return false;
+        if (this.wardAlpha > 0.2f && hit(mx, my, this.wardX + 3, this.wardY + 2, 5 * 17, 13)) {
             int i = (int) ((mx - (this.wardX + 3)) / 17);
             if (i == 0) { mc.options.setModelPart(PlayerModelPart.HAT, !mc.options.isModelPartEnabled(PlayerModelPart.HAT)); mc.options.save(); }
             else if (i == 1) { mc.options.setModelPart(PlayerModelPart.JACKET, !mc.options.isModelPartEnabled(PlayerModelPart.JACKET)); mc.options.save(); }

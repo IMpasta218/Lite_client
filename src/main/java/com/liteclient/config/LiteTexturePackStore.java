@@ -109,7 +109,7 @@ public final class LiteTexturePackStore {
 
     private static void applyMcmeta(LoadedTex lt, String m) {
         if (m == null || m.isEmpty()) return;
-        lt.interpolate = m.contains("\"interpolate\": true") || m.contains("\"interpolate\":true");
+        lt.interpolate = m.replaceAll("\\s+", "").contains("\"interpolate\":true");
         int ft = m.indexOf("\"frametime\"");
         if (ft >= 0) {
             int col = m.indexOf(':', ft);
@@ -120,7 +120,10 @@ public final class LiteTexturePackStore {
                     if (c >= '0' && c <= '9') sb.append(c);
                     else if (sb.length() > 0) break;
                 }
-                if (sb.length() > 0) lt.frameTime = Math.max(1, Math.min(200, Integer.parseInt(sb.toString())));
+                if (sb.length() > 0) {
+                    try { lt.frameTime = Math.max(1, Math.min(200, Integer.parseInt(sb.toString()))); }
+                    catch (NumberFormatException ignored) {}
+                }
             }
         }
     }
@@ -145,6 +148,7 @@ public final class LiteTexturePackStore {
         try (NativeImage out = new NativeImage(size, size * n, false)) {
             for (int f = 0; f < n; f++) {
                 int[] px = frames.get(f); int y0 = f * size;
+                if (px == null || px.length < size * size) continue;
                 for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) out.setPixel(x, y0 + y, px[y * size + x]);
             }
             out.writeToFile(tmp);
@@ -204,13 +208,19 @@ public final class LiteTexturePackStore {
     }
 
     private static synchronized void putRam(CachedVariant cv) {
+        if (cv == null || cv.pngBytes == null) return;
         String k = vKey(cv.itemKey, cv.name);
         CachedVariant old = RAM_VARIANTS.remove(k);
         if (old != null) variantRamBytes = Math.max(0L, variantRamBytes - old.pngBytes.length);
-        if (variantRamBytes + cv.pngBytes.length <= MAX_VARIANT_RAM) {
-            RAM_VARIANTS.put(k, cv);
-            variantRamBytes += cv.pngBytes.length;
+        if (cv.pngBytes.length > MAX_VARIANT_RAM) return;
+        var it = RAM_VARIANTS.entrySet().iterator();
+        while (variantRamBytes + cv.pngBytes.length > MAX_VARIANT_RAM && it.hasNext()) {
+            var e = it.next();
+            variantRamBytes = Math.max(0L, variantRamBytes - e.getValue().pngBytes.length);
+            it.remove();
         }
+        RAM_VARIANTS.put(k, cv);
+        variantRamBytes += cv.pngBytes.length;
     }
 
     public static List<String> listVariants(String itemKey) {
@@ -255,7 +265,7 @@ public final class LiteTexturePackStore {
         catch (Throwable t) { return false; }
     }
 
-    public static void deleteVariant(String itemKey, String name) {
+    public static synchronized void deleteVariant(String itemKey, String name) {
         CachedVariant old = RAM_VARIANTS.remove(vKey(itemKey, name));
         if (old != null) variantRamBytes = Math.max(0L, variantRamBytes - old.pngBytes.length);
         try {
@@ -309,9 +319,10 @@ public final class LiteTexturePackStore {
             LitePackPinManager.InMemoryZip mem = LitePackPinManager.getInMemoryZip(hit.path().toFile());
             if (mem != null) {
                 try (InputStream in = mem.open(entry)) {
+                    if (in == null) return null;
                     byte[] b = in.readAllBytes();
                     String m = null;
-                    if (mem.has(metaEntry)) try (InputStream mi = mem.open(metaEntry)) { m = new String(mi.readAllBytes(), StandardCharsets.UTF_8); }
+                    if (mem.has(metaEntry)) try (InputStream mi = mem.open(metaEntry)) { if (mi != null) m = new String(mi.readAllBytes(), StandardCharsets.UTF_8); }
                     return decodeBytes(b, m);
                 }
             }

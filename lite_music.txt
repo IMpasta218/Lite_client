@@ -1,0 +1,505 @@
+===== src/main/java/com/liteclient/hud/LiteLocalAudio.java =====
+     1	package com.liteclient.hud;
+     2	
+     3	import org.lwjgl.BufferUtils;
+     4	import org.lwjgl.stb.STBVorbis;
+     5	import org.lwjgl.system.MemoryUtil;
+     6	
+     7	import javax.sound.sampled.AudioFormat;
+     8	import javax.sound.sampled.AudioInputStream;
+     9	import javax.sound.sampled.AudioSystem;
+    10	import javax.sound.sampled.SourceDataLine;
+    11	import java.nio.IntBuffer;
+    12	import java.nio.ShortBuffer;
+    13	import java.nio.file.Path;
+    14	import java.util.Locale;
+    15	
+    16	public final class LiteLocalAudio {
+    17	    private static volatile boolean playing = false, paused = false, finished = false;
+    18	    private static volatile float volume = 0.70f;
+    19	    private static volatile int playToken = 0;
+    20	    private static volatile Process ffmpegProc = null;
+    21	    private static volatile long playedBytes = 0L, totalBytes = 0L;
+    22	    private static volatile int bytesPerSec = 176400;
+    23	    private static Thread worker = null;
+    24	
+    25	    static {
+    26	        Runtime.getRuntime().addShutdownHook(new Thread(LiteLocalAudio::stop, "LiteClient-AudioStop"));
+    27	    }
+    28	
+    29	    private LiteLocalAudio() {}
+    30	
+    31	    public static boolean isPlaying() { return playing; }
+    32	    public static boolean isPaused() { return paused; }
+    33	    public static boolean consumeFinished() { if (!finished) return false; finished = false; return true; }
+    34	    public static void setVolume(float v) { volume = Math.max(0.0f, Math.min(1.0f, v)); }
+    35	    public static float getProgress() { return totalBytes > 0 ? Math.min(1.0f, (float) playedBytes / totalBytes) : 0.0f; }
+    36	
+    37	    public static synchronized void togglePause() {
+    38	        if (!playing) return;
+    39	        paused = !paused;
+    40	    }
+    41	
+    42	    public static synchronized void stop() {
+    43	        playToken++;
+    44	        playing = false; paused = false; finished = false;
+    45	        playedBytes = 0L; totalBytes = 0L;
+    46	        Process fp = ffmpegProc;
+    47	        ffmpegProc = null;
+    48	        if (fp != null) try { fp.destroyForcibly(); } catch (Throwable ignored) {}
+    49	        if (worker != null) worker.interrupt();
+    50	        worker = null;
+    51	    }
+    52	
+    53	    public static synchronized void playFile(Path file, float vol) {
+    54	        stop();
+    55	        volume = Math.max(0.0f, Math.min(1.0f, vol));
+    56	        final int token = ++playToken;
+    57	        playing = true; paused = false; finished = false;
+    58	        String lower = file.getFileName().toString().toLowerCase(Locale.ROOT);
+    59	        worker = new Thread(() -> {
+    60	            try {
+    61	                if (lower.endsWith(".ogg")) playOgg(file, token);
+    62	                else if (lower.endsWith(".wav") || lower.endsWith(".aiff") || lower.endsWith(".au")) playJavaAudio(file, token);
+    63	                else playFfmpeg(file, token);
+    64	                if (playToken == token) { playing = false; paused = false; finished = true; }
+    65	            } catch (Throwable t) {
+    66	                if (playToken == token) { playing = false; paused = false; finished = false; }
+    67	                System.err.println("[LiteClient] Audio playback failed for " + file.getFileName() + ": " + t);
+    68	            }
+    69	        }, "LiteClient-LocalAudio");
+    70	        worker.setDaemon(true);
+    71	        worker.start();
+    72	    }
+    73	
+    74	    private static void playJavaAudio(Path file, int token) throws Exception {
+    75	        try (AudioInputStream raw = AudioSystem.getAudioInputStream(file.toFile())) {
+    76	            AudioFormat base = raw.getFormat();
+    77	            AudioFormat pcm = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, base.getSampleRate(), 16, base.getChannels(), base.getChannels() * 2, base.getSampleRate(), false);
+    78	            try (AudioInputStream in = AudioSystem.getAudioInputStream(pcm, raw);
+    79	                 SourceDataLine line = AudioSystem.getSourceDataLine(pcm)) {
+    80	                line.open(pcm); line.start();
+    81	                bytesPerSec = Math.max(1, (int) (pcm.getSampleRate() * pcm.getFrameSize()));
+    82	                totalBytes = raw.getFrameLength() > 0 ? raw.getFrameLength() * pcm.getFrameSize() : 0L;
+    83	                byte[] buf = new byte[4096]; int n;
+    84	                while (playToken == token && (n = in.read(buf)) >= 0) {
+    85	                    waitIfPaused(token); if (playToken != token) break;
+    86	                    scalePcm16(buf, n, volume);
+    87	                    line.write(buf, 0, n);
+    88	                    playedBytes += n;
+    89	                }
+    90	                if (playToken == token) line.drain();
+    91	            }
+    92	        }
+    93	    }
+    94	
+    95	    private static void playOgg(Path file, int token) throws Exception {
+    96	        IntBuffer chBuf = BufferUtils.createIntBuffer(1);
+    97	        IntBuffer srBuf = BufferUtils.createIntBuffer(1);
+    98	        ShortBuffer pcm = STBVorbis.stb_vorbis_decode_filename(file.toAbsolutePath().toString(), chBuf, srBuf);
+    99	        if (pcm == null) { playFfmpeg(file, token); return; }
+   100	        int ch = Math.max(1, chBuf.get(0)), sr = Math.max(8000, srBuf.get(0));
+   101	        try {
+   102	            AudioFormat fmt = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, sr, 16, ch, ch * 2, sr, false);
+   103	            try (SourceDataLine line = AudioSystem.getSourceDataLine(fmt)) {
+   104	                line.open(fmt); line.start();
+   105	                bytesPerSec = sr * ch * 2;
+   106	                int totalSamples = pcm.remaining();
+   107	                totalBytes = (long) totalSamples * 2L;
+   108	                byte[] buf = new byte[4096];
+   109	                int idx = 0;
+   110	                while (playToken == token && idx < totalSamples) {
+   111	                    waitIfPaused(token); if (playToken != token) break;
+   112	                    int samples = Math.min(buf.length / 2, totalSamples - idx);
+   113	                    float v = volume;
+   114	                    for (int i = 0; i < samples; i++) {
+   115	                        int s = Math.max(-32768, Math.min(32767, Math.round(pcm.get(idx + i) * v)));
+   116	                        buf[i * 2] = (byte) (s & 0xFF);
+   117	                        buf[i * 2 + 1] = (byte) ((s >>> 8) & 0xFF);
+   118	                    }
+   119	                    line.write(buf, 0, samples * 2);
+   120	                    idx += samples;
+   121	                    playedBytes = (long) idx * 2L;
+   122	                }
+   123	                if (playToken == token) line.drain();
+   124	            }
+   125	        } finally {
+   126	            MemoryUtil.memFree(pcm);
+   127	        }
+   128	    }
+   129	
+   130	    private static void playFfmpeg(Path file, int token) throws Exception {
+   131	        Process p = new ProcessBuilder("ffmpeg", "-v", "error", "-i", file.toAbsolutePath().toString(),
+   132	                "-f", "s16le", "-ac", "2", "-ar", "44100", "pipe:1").start();
+   133	        ffmpegProc = p;
+   134	        AudioFormat fmt = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, 44100f, 16, 2, 4, 44100f, false);
+   135	        try (SourceDataLine line = AudioSystem.getSourceDataLine(fmt);
+   136	             var in = p.getInputStream()) {
+   137	            line.open(fmt); line.start();
+   138	            bytesPerSec = 176400; totalBytes = 0L;
+   139	            byte[] buf = new byte[4096]; int n;
+   140	            while (playToken == token && (n = in.read(buf)) >= 0) {
+   141	                waitIfPaused(token); if (playToken != token) break;
+   142	                scalePcm16(buf, n & ~1, volume);
+   143	                line.write(buf, 0, n & ~1);
+   144	                playedBytes += n;
+   145	            }
+   146	            if (playToken == token) line.drain();
+   147	        } finally {
+   148	            try { p.destroyForcibly(); } catch (Throwable ignored) {}
+   149	            if (ffmpegProc == p) ffmpegProc = null;
+   150	        }
+   151	    }
+   152	
+   153	    private static void waitIfPaused(int token) throws InterruptedException {
+   154	        while (paused && playToken == token) Thread.sleep(40L);
+   155	    }
+   156	
+   157	    private static void scalePcm16(byte[] buf, int len, float v) {
+   158	        if (Math.abs(v - 1.0f) < 0.01f) return;
+   159	        for (int i = 0; i + 1 < len; i += 2) {
+   160	            short raw = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
+   161	            int s = Math.max(-32768, Math.min(32767, Math.round(raw * v)));
+   162	            buf[i] = (byte) (s & 0xFF);
+   163	            buf[i + 1] = (byte) ((s >>> 8) & 0xFF);
+   164	        }
+   165	    }
+   166	}
+
+===== src/main/java/com/liteclient/gui/LiteMusicTab.java =====
+     1	package com.liteclient.gui;
+     2	
+     3	import com.liteclient.config.PlaylistManager;
+     4	import com.liteclient.hud.LiteLocalAudio;
+     5	import com.liteclient.hud.LiteMediaController;
+     6	import net.minecraft.client.Minecraft;
+     7	import net.minecraft.client.gui.Font;
+     8	import net.minecraft.client.gui.GuiGraphicsExtractor;
+     9	import net.minecraft.client.gui.components.EditBox;
+    10	import net.minecraft.network.chat.Component;
+    11	
+    12	import java.io.BufferedReader;
+    13	import java.io.InputStreamReader;
+    14	import java.nio.charset.StandardCharsets;
+    15	import java.nio.file.Files;
+    16	import java.nio.file.Path;
+    17	import java.nio.file.StandardCopyOption;
+    18	import java.util.ArrayList;
+    19	import java.util.List;
+    20	import java.util.Locale;
+    21	import java.util.Set;
+    22	import java.util.concurrent.CompletableFuture;
+    23	
+    24	public final class LiteMusicTab {
+    25	    private static final int ROW_H = 23, GAP = 4, STEP = ROW_H + GAP;
+    26	    private static final String[] REPEAT_TXT = {"Rpt: Off", "Rpt: All", "Rpt: One"};
+    27	    private static final Set<String> AUDIO_EXT = Set.of(".wav", ".aiff", ".au", ".ogg", ".mp3", ".flac", ".m4a", ".opus", ".aac", ".wma");
+    28	
+    29	    private String playlist = PlaylistManager.PL_ALL, search = "", newListDraft = "", status = "";
+    30	    private int page = 0;
+    31	    private boolean draggingVol = false, showPlaylists = false;
+    32	    private volatile boolean pickingFile = false;
+    33	    private final List<TrackRow> filtered = new ArrayList<>();
+    34	    private final List<TrackRow> visible = new ArrayList<>();
+    35	    private final List<String> allPlaylists = new ArrayList<>();
+    36	
+    37	    private int x, y, w, bottom, npY, plY, srcY, volX, volW, volY, listTop;
+    38	    public EditBox searchBox, newListBox;
+    39	
+    40	    private final PolyUI.Btn btnPrev = new PolyUI.Btn("|<", PolyUI.Btn.GHOST);
+    41	    private final PolyUI.Btn btnPP = new PolyUI.Btn("", PolyUI.Btn.PRIMARY);
+    42	    private final PolyUI.Btn btnNext = new PolyUI.Btn(">|", PolyUI.Btn.GHOST);
+    43	    private final PolyUI.Btn btnShuf = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    44	    private final PolyUI.Btn btnRpt = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    45	    private final PolyUI.Btn btnAllView = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    46	    private final PolyUI.Btn btnPlCycle = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    47	    private final PolyUI.Btn btnAddFile = new PolyUI.Btn("", PolyUI.Btn.PRIMARY);
+    48	    private final PolyUI.Btn btnPlDel = new PolyUI.Btn("Del", PolyUI.Btn.DANGER_STYLE);
+    49	    private final PolyUI.Btn btnRefresh = new PolyUI.Btn("↻", PolyUI.Btn.GHOST);
+    50	    private final PolyUI.Btn btnPlAdd = new PolyUI.Btn("+ List", PolyUI.Btn.PRIMARY);
+    51	    private final PolyUI.Btn btnPagePrev = new PolyUI.Btn("< Prev", PolyUI.Btn.GHOST);
+    52	    private final PolyUI.Btn btnPageNext = new PolyUI.Btn("Next >", PolyUI.Btn.GHOST);
+    53	
+    54	    private record TrackRow(String key, String title, String sub, String hay, boolean isLocal) {}
+    55	
+    56	    public void init(OneMenuScreen screen, Font font, int cx, int cy, int cw, int contentBottom) {
+    57	        PlaylistManager.getData();
+    58	        this.x = cx; this.y = cy; this.w = cw; this.bottom = contentBottom;
+    59	        this.npY = cy; this.plY = cy + 46; this.srcY = this.plY + 24; this.listTop = this.srcY + 24;
+    60	
+    61	        int bx = cx + cw - 98;
+    62	        setRect(this.btnPrev, bx, this.npY + 6, 22, 18);
+    63	        setRect(this.btnPP, bx + 25, this.npY + 6, 44, 18);
+    64	        setRect(this.btnNext, bx + 72, this.npY + 6, 22, 18);
+    65	
+    66	        int third = 58;
+    67	        setRect(this.btnShuf, cx + 6, this.npY + 26, third, 14);
+    68	        setRect(this.btnRpt, cx + 6 + third + 4, this.npY + 26, third, 14);
+    69	        this.volX = cx + 6 + (third + 4) * 2 + 4; this.volY = this.npY + 28;
+    70	        this.volW = Math.max(40, cx + cw - 8 - this.volX);
+    71	
+    72	        // Playlist / View / Add File toolbar
+    73	        int allW = 64, addFW = 64, delW = 30, refW = 22, gap = 3;
+    74	        int cycW = Math.max(60, cw - allW - addFW - delW - refW - gap * 4);
+    75	        setRect(this.btnAllView, cx, this.plY, allW, 20);
+    76	        setRect(this.btnPlCycle, cx + allW + gap, this.plY, cycW, 20);
+    77	        setRect(this.btnAddFile, this.btnPlCycle.x + cycW + gap, this.plY, addFW, 20);
+    78	        setRect(this.btnPlDel, this.btnAddFile.x + addFW + gap, this.plY, delW, 20);
+    79	        setRect(this.btnRefresh, this.btnPlDel.x + delW + gap, this.plY, refW, 20);
+    80	
+    81	        int addW = 48, nlW = Math.min(114, cw / 3), sW = Math.max(60, cw - nlW - addW - 10);
+    82	        this.searchBox = makeBox(font, cx + 18, this.srcY + 6, sW - 22, 32, "Search tracks...", this.search);
+    83	        this.searchBox.setResponder(v -> { this.search = v == null ? "" : v; this.page = 0; rebuildList(); });
+    84	        screen.addInput(this.searchBox);
+    85	        this.newListBox = makeBox(font, cx + sW + 10, this.srcY + 6, nlW - 10, 24, "New playlist", this.newListDraft);
+    86	        this.newListBox.setResponder(v -> this.newListDraft = v == null ? "" : v);
+    87	        screen.addInput(this.newListBox);
+    88	        setRect(this.btnPlAdd, cx + cw - addW, this.srcY, addW, 20);
+    89	
+    90	        int fy = contentBottom - 20;
+    91	        setRect(this.btnPagePrev, cx, fy, 62, 20); setRect(this.btnPageNext, cx + cw - 62, fy, 62, 20);
+    92	        rebuildList();
+    93	    }
+    94	
+    95	    private EditBox makeBox(Font f, int x, int y, int w, int max, String hint, String val) {
+    96	        EditBox b = new EditBox(f, x, y, Math.max(20, w), 12, Component.literal(hint));
+    97	        b.setBordered(false); b.setMaxLength(max); b.setTextColor(PolyUI.TEXT_PRIMARY);
+    98	        b.setHint(Component.literal(hint)); b.setValue(val == null ? "" : val); return b;
+    99	    }
+   100	
+   101	    private void rebuildList() {
+   102	        this.allPlaylists.clear();
+   103	        this.allPlaylists.addAll(PlaylistManager.getAllPlaylistNames());
+   104	        this.filtered.clear();
+   105	        String q = this.search.trim().toLowerCase(Locale.ROOT);
+   106	        for (String key : LiteMediaController.getPlaylistKeys(this.playlist)) {
+   107	            TrackRow r = resolveRow(key);
+   108	            if (r != null && (q.isEmpty() || r.hay().contains(q))) this.filtered.add(r);
+   109	        }
+   110	        int per = perPage();
+   111	        int totalItems = this.showPlaylists ? this.allPlaylists.size() : this.filtered.size();
+   112	        int pages = Math.max(1, (int) Math.ceil(totalItems / (double) per));
+   113	        this.page = Math.max(0, Math.min(this.page, pages - 1));
+   114	        this.visible.clear();
+   115	        if (!this.showPlaylists) {
+   116	            int s = this.page * per, e = Math.min(this.filtered.size(), s + per);
+   117	            for (int i = s; i < e; i++) this.visible.add(this.filtered.get(i));
+   118	        }
+   119	        this.btnPagePrev.enabled = pages > 1 && this.page > 0;
+   120	        this.btnPageNext.enabled = pages > 1 && this.page < pages - 1;
+   121	        this.btnPlDel.enabled = !PlaylistManager.isBuiltin(this.playlist);
+   122	    }
+   123	
+   124	    private void openFilePicker(Minecraft mc) {
+   125	        if (this.pickingFile) return;
+   126	        this.pickingFile = true; this.status = "Opening file picker...";
+   127	        final String targetPl = this.playlist;
+   128	        CompletableFuture.runAsync(() -> {
+   129	            List<Path> picked = new ArrayList<>();
+   130	            boolean openedFallback = false;
+   131	            try {
+   132	                String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+   133	                if (os.contains("win")) {
+   134	                    String ps = "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect=$true; $d.Title='Select Audio Files'; $d.Filter='Audio|*.wav;*.ogg;*.mp3;*.flac;*.m4a;*.opus;*.aiff;*.au|All|*.*'; if($d.ShowDialog() -eq 'OK'){$d.FileNames}";
+   135	                    readPaths(picked, "powershell.exe", "-NoProfile", "-STA", "-Command", ps);
+   136	                } else if (os.contains("mac")) {
+   137	                    readPaths(picked, "osascript", "-e", "set fs to choose file with prompt \"Select Audio Files\" with multiple selections allowed", "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e", "set out to out & POSIX path of f & linefeed", "-e", "end repeat", "-e", "out");
+   138	                } else {
+   139	                    if (cmdExists("zenity")) {
+   140	                        readPaths(picked, "zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Select Audio Files", "--file-filter=Audio files | *.wav *.ogg *.mp3 *.flac *.m4a *.opus *.aiff *.au");
+   141	                    } else if (cmdExists("kdialog")) {
+   142	                        readPaths(picked, "kdialog", "--getopenfilename", "--multiple", "--separate-output", System.getProperty("user.home"), "*.wav *.ogg *.mp3 *.flac *.m4a *.opus *.aiff *.au");
+   143	                    } else {
+   144	                        Files.createDirectories(PlaylistManager.MUSIC_DIR);
+   145	                        new ProcessBuilder("xdg-open", PlaylistManager.MUSIC_DIR.toAbsolutePath().toString()).start();
+   146	                        openedFallback = true;
+   147	                    }
+   148	                }
+   149	                int added = 0;
+   150	                if (!picked.isEmpty()) {
+   151	                    Files.createDirectories(PlaylistManager.MUSIC_DIR);
+   152	                    for (Path src : picked) {
+   153	                        if (!Files.isRegularFile(src)) continue;
+   154	                        String fn = src.getFileName().toString(), low = fn.toLowerCase(Locale.ROOT);
+   155	                        int dot = low.lastIndexOf('.');
+   156	                        if (dot < 0 || !AUDIO_EXT.contains(low.substring(dot))) continue;
+   157	                        Path dst = PlaylistManager.MUSIC_DIR.resolve(fn);
+   158	                        Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
+   159	                        if (!PlaylistManager.isBuiltin(targetPl)) PlaylistManager.addTrackToPlaylist(targetPl, "file:" + fn);
+   160	                        added++;
+   161	                    }
+   162	                }
+   163	                final int cnt = added; final boolean fb = openedFallback;
+   164	                mc.execute(() -> {
+   165	                    this.pickingFile = false;
+   166	                    if (cnt > 0) { PlaylistManager.scanLocalFiles(); this.showPlaylists = false; rebuildList(); this.status = "Added " + cnt + " soundtrack(s)!"; }
+   167	                    else if (fb) this.status = "Opened music folder — drop files there & hit ↻";
+   168	                    else this.status = "No audio files added";
+   169	                });
+   170	            } catch (Throwable t) {
+   171	                mc.execute(() -> { this.pickingFile = false; this.status = "Picker failed — drop files in config/liteclient_music/"; });
+   172	            }
+   173	        });
+   174	    }
+   175	
+   176	    private static boolean cmdExists(String cmd) {
+   177	        try { return new ProcessBuilder("which", cmd).start().waitFor() == 0; } catch (Throwable t) { return false; }
+   178	    }
+   179	    private static void readPaths(List<Path> out, String... cmd) throws Exception {
+   180	        Process p = new ProcessBuilder(cmd).start();
+   181	        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+   182	            String l; while ((l = r.readLine()) != null) { l = l.trim(); if (!l.isEmpty()) out.add(Path.of(l)); }
+   183	        }
+   184	        p.waitFor();
+   185	    }
+   186	
+   187	    private static TrackRow resolveRow(String key) {
+   188	        if (key.startsWith("mc:")) {
+   189	            try { int i = Integer.parseInt(key.substring(3)); String t = LiteMediaController.getMcTrackName(i), a = LiteMediaController.getMcTrackArtist(i); return new TrackRow(key, t, a, (t + " " + a + " mc").toLowerCase(Locale.ROOT), false); }
+   190	            catch (Exception e) { return null; }
+   191	        }
+   192	        if (key.startsWith("file:")) {
+   193	            String fn = key.substring(5); if (PlaylistManager.resolveFile(fn) == null) return null;
+   194	            int dot = fn.lastIndexOf('.'); String t = dot > 0 ? fn.substring(0, dot) : fn;
+   195	            String ext = dot > 0 ? fn.substring(dot + 1).toUpperCase(Locale.ROOT) : "AUDIO";
+   196	            return new TrackRow(key, t, ext + " • Local", (t + " " + ext + " local").toLowerCase(Locale.ROOT), true);
+   197	        }
+   198	        return null;
+   199	    }
+   200	
+   201	    private int perPage() { return Math.max(2, (this.bottom - 24 - this.listTop) / STEP); }
+   202	
+   203	    public void render(GuiGraphicsExtractor g, Font f, int mx, int my, float dt) {
+   204	        PlaylistManager.Data d = PlaylistManager.getData();
+   205	        boolean playing = LiteMediaController.isPlaying();
+   206	        PolyUI.drawCard(g, this.x, this.npY, this.w, 42, 6, PolyUI.CARD_BG, playing ? PolyUI.GREEN : PolyUI.BORDER, PolyUI.SHEEN, false);
+   207	        String nowT = LiteMediaController.hasMedia() ? LiteMediaController.getTitle() : "Nothing playing";
+   208	        String nowS = LiteMediaController.hasMedia() ? LiteMediaController.getArtist() : "Click + Add File or pick a track below";
+   209	        PolyUI.drawGlowDot(g, this.x + 8, this.npY + 10, playing ? PolyUI.GREEN : PolyUI.TEXT_DIM);
+   210	        g.text(f, f.plainSubstrByWidth(nowT + (nowS.isEmpty() ? "" : " — " + nowS), Math.max(40, this.btnPrev.x - this.x - 24)), this.x + 18, this.npY + 9, PolyUI.TEXT_PRIMARY, true);
+   211	        this.btnPrev.draw(g, f, mx, my, true, dt);
+   212	        this.btnPP.draw(g, f, mx, my, true, dt);
+   213	        g.centeredText(f, playing ? "Pause" : "Play", this.btnPP.x + this.btnPP.w / 2, this.btnPP.y + 5, PolyUI.isLightColor(PolyUI.ACCENT) ? 0xFF0A0D14 : PolyUI.TEXT_PRIMARY);
+   214	        this.btnNext.draw(g, f, mx, my, true, dt);
+   215	
+   216	        this.btnShuf.draw(g, f, mx, my, true, dt);
+   217	        g.centeredText(f, d.shuffle ? "Shuf: ON" : "Shuf: OFF", this.btnShuf.x + this.btnShuf.w / 2, this.btnShuf.y + 3, d.shuffle ? PolyUI.GREEN : PolyUI.TEXT_MUTED);
+   218	        this.btnRpt.draw(g, f, mx, my, true, dt);
+   219	        g.centeredText(f, REPEAT_TXT[d.repeatMode], this.btnRpt.x + this.btnRpt.w / 2, this.btnRpt.y + 3, d.repeatMode > 0 ? PolyUI.SKY : PolyUI.TEXT_MUTED);
+   220	        PolyUI.roundedFill(g, this.volX, this.volY + 3, this.volW, 4, 2, PolyUI.INPUT_BG);
+   221	        int vw = Math.max(3, Math.round(this.volW * d.volume));
+   222	        PolyUI.roundedFill(g, this.volX, this.volY + 3, vw, 4, 2, PolyUI.ACCENT);
+   223	        PolyUI.roundedFill(g, Math.max(this.volX, Math.min(this.volX + this.volW - 6, this.volX + vw - 3)), this.volY + 1, 6, 8, 3, PolyUI.TEXT_PRIMARY);
+   224	
+   225	        // Toolbar
+   226	        this.btnAllView.draw(g, f, mx, my, true, dt);
+   227	        g.centeredText(f, this.showPlaylists ? "Songs" : "Playlists", this.btnAllView.x + this.btnAllView.w / 2, this.btnAllView.y + 6, this.showPlaylists ? PolyUI.GREEN : PolyUI.SKY);
+   228	        this.btnPlCycle.draw(g, f, mx, my, true, dt);
+   229	        g.centeredText(f, f.plainSubstrByWidth(this.playlist + " (" + this.filtered.size() + ")", this.btnPlCycle.w - 8), this.btnPlCycle.x + this.btnPlCycle.w / 2, this.btnPlCycle.y + 6, PolyUI.AMBER);
+   230	        this.btnAddFile.enabled = !this.pickingFile;
+   231	        this.btnAddFile.draw(g, f, mx, my, true, dt);
+   232	        g.centeredText(f, this.pickingFile ? "Picking..." : "+ Add File", this.btnAddFile.x + this.btnAddFile.w / 2, this.btnAddFile.y + 6, PolyUI.isLightColor(PolyUI.ACCENT) ? 0xFF0A0D14 : PolyUI.TEXT_PRIMARY);
+   233	        this.btnPlDel.draw(g, f, mx, my, true, dt);
+   234	        this.btnRefresh.draw(g, f, mx, my, true, dt);
+   235	
+   236	        int nlW = this.newListBox != null ? this.newListBox.getWidth() + 10 : 80, sW = Math.max(60, this.w - nlW - 58);
+   237	        PolyUI.drawCard(g, this.x, this.srcY, sW, 20, 5, PolyUI.INPUT_BG, this.searchBox != null && this.searchBox.isFocused() ? PolyUI.ACCENT : PolyUI.BORDER, 0, false);
+   238	        PolyUI.drawSearchIcon(g, this.x + 6, this.srcY + 6, PolyUI.TEXT_DIM);
+   239	        PolyUI.drawCard(g, this.x + sW + 5, this.srcY, nlW, 20, 5, PolyUI.INPUT_BG, this.newListBox != null && this.newListBox.isFocused() ? PolyUI.GREEN : PolyUI.BORDER, 0, false);
+   240	        this.btnPlAdd.draw(g, f, mx, my, true, dt);
+   241	
+   242	        int per = perPage();
+   243	        if (this.showPlaylists) {
+   244	            int s = this.page * per, e = Math.min(this.allPlaylists.size(), s + per);
+   245	            for (int i = s; i < e; i++) {
+   246	                String pn = this.allPlaylists.get(i); int ry = this.listTop + (i - s) * STEP;
+   247	                boolean act = pn.equals(this.playlist), built = PlaylistManager.isBuiltin(pn), hov = hit(mx, my, this.x, ry, this.w, ROW_H);
+   248	                int cnt = LiteMediaController.getPlaylistKeys(pn).size();
+   249	                PolyUI.drawCard(g, this.x, ry, this.w, ROW_H, 5, act ? PolyUI.CARD_SELECTED : (hov ? PolyUI.CARD_HOVER : PolyUI.CARD_BG), act ? PolyUI.AMBER : (hov ? PolyUI.BORDER_HOVER : PolyUI.BORDER), 0, false);
+   250	                PolyUI.drawGlowDot(g, this.x + 7, ry + 9, built ? PolyUI.SKY : PolyUI.AMBER);
+   251	                g.text(f, f.plainSubstrByWidth(pn + (built ? " (Built-in)" : " (Custom)"), this.w - 76), this.x + 17, ry + 7, act ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, act);
+   252	                PolyUI.drawPill(g, f, this.x + this.w - f.width(cnt + " songs") - 16, ry + 4, 15, cnt + " songs", PolyUI.SKY, PolyUI.withAlpha(PolyUI.SKY, 0x20), PolyUI.withAlpha(PolyUI.SKY, 0x60));
+   253	            }
+   254	        } else {
+   255	            String curKey = LiteMediaController.getCurrentKey();
+   256	            boolean inCustom = !PlaylistManager.isBuiltin(this.playlist), hasCustom = !d.lastCustomPlaylist.isEmpty();
+   257	            for (int i = 0; i < this.visible.size(); i++) {
+   258	                TrackRow r = this.visible.get(i); int ry = this.listTop + i * STEP;
+   259	                boolean act = r.key().equals(curKey), hov = hit(mx, my, this.x, ry, this.w, ROW_H);
+   260	                PolyUI.drawCard(g, this.x, ry, this.w, ROW_H, 5, act ? PolyUI.CARD_SELECTED : (hov ? PolyUI.CARD_HOVER : PolyUI.CARD_BG), act ? PolyUI.GREEN : (hov ? PolyUI.BORDER_HOVER : PolyUI.BORDER), 0, false);
+   261	                PolyUI.drawGlowDot(g, this.x + 7, ry + 9, act ? PolyUI.GREEN : (r.isLocal() ? PolyUI.SKY : PolyUI.TEXT_DIM));
+   262	                int actBtnX = this.x + this.w - 22;
+   263	                if (inCustom || hasCustom) {
+   264	                    PolyUI.drawCard(g, actBtnX, ry + 3, 18, 17, 4, PolyUI.INPUT_BG, inCustom ? PolyUI.DANGER_BORDER : PolyUI.BORDER_HOVER, 0, false);
+   265	                    g.centeredText(f, inCustom ? "×" : "+", actBtnX + 9, ry + 7, inCustom ? PolyUI.DANGER : PolyUI.GREEN);
+   266	                }
+   267	                g.text(f, f.plainSubstrByWidth(r.title() + " • " + r.sub(), Math.max(40, (inCustom || hasCustom ? actBtnX : this.x + this.w - 6) - (this.x + 22))), this.x + 17, ry + 7, act ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, act);
+   268	            }
+   269	            if (this.visible.isEmpty()) g.centeredText(f, "No tracks — click + Add File or switch playlist", this.x + this.w / 2, this.listTop + 26, PolyUI.TEXT_DIM);
+   270	        }
+   271	
+   272	        int totalItems = this.showPlaylists ? this.allPlaylists.size() : this.filtered.size();
+   273	        int pages = Math.max(1, (int) Math.ceil(totalItems / (double) per));
+   274	        String foot = !this.status.isEmpty() ? this.status : ((this.showPlaylists ? "Playlists • " : "Page ") + (this.page + 1) + " / " + pages);
+   275	        if (pages > 1) { this.btnPagePrev.draw(g, f, mx, my, true, dt); this.btnPageNext.draw(g, f, mx, my, true, dt); }
+   276	        g.centeredText(f, f.plainSubstrByWidth(foot, this.w - 134), this.x + this.w / 2, this.bottom - 14, PolyUI.TEXT_MUTED);
+   277	    }
+   278	
+   279	    public boolean mouseClicked(Minecraft mc, double mx, double my) {
+   280	        PlaylistManager.Data d = PlaylistManager.getData();
+   281	        if (this.searchBox != null && !hit(mx, my, this.searchBox.getX() - 18, this.srcY, this.searchBox.getWidth() + 22, 20)) this.searchBox.setFocused(false);
+   282	        if (this.newListBox != null && !hit(mx, my, this.newListBox.getX() - 5, this.srcY, this.newListBox.getWidth() + 10, 20)) this.newListBox.setFocused(false);
+   283	        if (this.btnPrev.hit(mx, my)) { LiteMediaController.prevTrack(); return true; }
+   284	        if (this.btnPP.hit(mx, my)) { LiteMediaController.togglePlayPause(); return true; }
+   285	        if (this.btnNext.hit(mx, my)) { LiteMediaController.nextTrack(); return true; }
+   286	        if (this.btnShuf.hit(mx, my)) { d.shuffle = !d.shuffle; PlaylistManager.save(); return true; }
+   287	        if (this.btnRpt.hit(mx, my)) { d.repeatMode = (d.repeatMode + 1) % 3; PlaylistManager.save(); return true; }
+   288	        if (hit(mx, my, this.volX, this.volY, this.volW, 10)) { this.draggingVol = true; setVol(mx); return true; }
+   289	        if (this.btnAllView.hit(mx, my) || this.btnPlCycle.hit(mx, my)) { this.showPlaylists = !this.showPlaylists; this.page = 0; rebuildList(); return true; }
+   290	        if (this.btnAddFile.enabled && this.btnAddFile.hit(mx, my)) { openFilePicker(mc); return true; }
+   291	        if (this.btnPlDel.enabled && this.btnPlDel.hit(mx, my)) { PlaylistManager.deletePlaylist(this.playlist); this.playlist = PlaylistManager.PL_ALL; this.page = 0; this.status = "Playlist deleted"; rebuildList(); return true; }
+   292	        if (this.btnRefresh.hit(mx, my)) { PlaylistManager.scanLocalFiles(); rebuildList(); this.status = "Found " + PlaylistManager.getLocalFiles().size() + " local files"; return true; }
+   293	        if (this.btnPlAdd.hit(mx, my)) {
+   294	            String n = this.newListBox != null ? this.newListBox.getValue() : this.newListDraft;
+   295	            if (PlaylistManager.createPlaylist(n)) { this.playlist = d.lastCustomPlaylist; this.newListDraft = ""; if (this.newListBox != null) this.newListBox.setValue(""); this.showPlaylists = false; this.status = "Created " + this.playlist; rebuildList(); }
+   296	            else this.status = "Enter unique name";
+   297	            return true;
+   298	        }
+   299	        if (this.btnPagePrev.enabled && this.btnPagePrev.hit(mx, my)) { this.page--; rebuildList(); return true; }
+   300	        if (this.btnPageNext.enabled && this.btnPageNext.hit(mx, my)) { this.page++; rebuildList(); return true; }
+   301	
+   302	        if (this.showPlaylists) {
+   303	            int per = perPage(), s = this.page * per, e = Math.min(this.allPlaylists.size(), s + per);
+   304	            for (int i = s; i < e; i++) {
+   305	                if (hit(mx, my, this.x, this.listTop + (i - s) * STEP, this.w, ROW_H)) {
+   306	                    this.playlist = this.allPlaylists.get(i);
+   307	                    if (!PlaylistManager.isBuiltin(this.playlist)) { d.lastCustomPlaylist = this.playlist; PlaylistManager.save(); }
+   308	                    this.showPlaylists = false; this.page = 0; rebuildList(); return true;
+   309	                }
+   310	            }
+   311	            return false;
+   312	        }
+   313	
+   314	        boolean inCustom = !PlaylistManager.isBuiltin(this.playlist), hasCustom = !d.lastCustomPlaylist.isEmpty();
+   315	        for (int i = 0; i < this.visible.size(); i++) {
+   316	            int ry = this.listTop + i * STEP;
+   317	            if (hit(mx, my, this.x, ry, this.w, ROW_H)) {
+   318	                TrackRow r = this.visible.get(i);
+   319	                if ((inCustom || hasCustom) && mx >= this.x + this.w - 22) {
+   320	                    if (inCustom) { PlaylistManager.removeTrackFromPlaylist(this.playlist, r.key()); rebuildList(); this.status = "Removed"; }
+   321	                    else { PlaylistManager.addTrackToPlaylist(d.lastCustomPlaylist, r.key()); this.status = "Added to " + d.lastCustomPlaylist; }
+   322	                    return true;
+   323	                }
+   324	                LiteMediaController.playKey(mc, r.key(), this.playlist); return true;
+   325	            }
+   326	        }
+   327	        return false;
+   328	    }
+   329	
+   330	    public boolean mouseDragged(double mx) { if (!this.draggingVol) return false; setVol(mx); return true; }
+   331	    public boolean mouseReleased() { if (!this.draggingVol) return false; this.draggingVol = false; PlaylistManager.save(); return true; }
+   332	    private void setVol(double mx) { float v = (float) Math.max(0.0, Math.min(1.0, (mx - this.volX) / Math.max(1.0, this.volW))); PlaylistManager.getData().volume = v; LiteLocalAudio.setVolume(v); }
+   333	    private static void setRect(PolyUI.Btn b, int x, int y, int w, int h) { b.x = x; b.y = y; b.w = w; b.h = h; }
+   334	    private static boolean hit(double mx, double my, int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
+   335	}
+

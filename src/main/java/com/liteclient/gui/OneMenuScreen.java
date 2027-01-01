@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class OneMenuScreen extends Screen {
-    public enum Tab { MODS, HUD, PACKS, OVERLAYS, PROFILES, MUSIC, CLIENT }
+    public enum Tab { MODS, HUD, PACKS, OVERLAYS, FX, PROFILES, MUSIC, CLIENT }
     private record ModEntry(String id, String name, String version, String nameLower, String idLower, String glyph, boolean hasNative, List<Path> files, boolean loadedNow, Path jarPath, boolean canToggle) {}
 
     private static final int HEADER_H = 38, MOD_ROW_H = 32, MOD_GAP = 5, HUD_ROW_H = 24, HUD_GAP = 5, PROF_ROW_H = 30, PROF_GAP = 5;
@@ -47,13 +47,15 @@ public class OneMenuScreen extends Screen {
     private int boxX, boxY, boxW, boxH, sidebarW, cx, cy, cw, contentBottom;
     private int searchX, searchY, searchW, searchH, qpX, qpY, qpW, qpH, msX, msY, msW, msH;
     private int b1X, b1Y, b1W, b2X, b2Y, b2W, pnX, pnY, pnW;
-    private int fireY, shieldY, ovSlH = 28;
+    private int fireY, shieldY, blurStrY, blurSensY, ovSlH = 28;
     private EditBox activeSearchBox, qpBox, msBox, bind1Box, bind2Box, profileBox;
 
     private final PolyUI.Btn btnHandPose = new PolyUI.Btn("Hand Pose", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnTextures = new PolyUI.Btn("Textures", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnScripts = new PolyUI.Btn("Scripts", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnEditHud = new PolyUI.Btn("Edit HUD", PolyUI.Btn.PRIMARY);
+    private final PolyUI.Btn btnShotsSide = new PolyUI.Btn("Screenshots", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnThemeSide = new PolyUI.Btn("Theme", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnClose = new PolyUI.Btn("Close", PolyUI.Btn.DANGER_STYLE);
     private final PolyUI.Btn btnPrev = new PolyUI.Btn("< Prev", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnNext = new PolyUI.Btn("Next >", PolyUI.Btn.GHOST);
@@ -63,21 +65,26 @@ public class OneMenuScreen extends Screen {
     private final PolyUI.Btn btnHudAlpha = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnHudDrag = new PolyUI.Btn("Drag Layout", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnZoomFov = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnGuiTheme = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnPhotoRes = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnGallery = new PolyUI.Btn("Open Screenshot Gallery", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnChatLimit = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnClearChat = new PolyUI.Btn("Clear Chat Now", PolyUI.Btn.DANGER_STYLE);
+    private final PolyUI.Btn btnCompactWin = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnOpScale = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnOpMult = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnBlurStyle = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnSaveProfile = new PolyUI.Btn("+ Save", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnServerRules = new PolyUI.Btn("Server IPs", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnAccounts = new PolyUI.Btn("Account Switcher", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnRefreshSkins = new PolyUI.Btn("Refresh Ely.by Skins", PolyUI.Btn.GHOST);
 
-    private static final String[] TAB_LABELS = {"Mods", "HUD", "Packs & QoL", "Overlays & Chat", "Profiles", "Music", "Client & UI"};
+    private static final String[] TAB_LABELS = {"Mods", "HUD", "Packs & QoL", "Overlays & Chat", "FX & Blur", "Profiles", "Music", "Client & UI"};
     private final LiteMusicTab musicTab = new LiteMusicTab();
     public void addInput(EditBox b) { this.addRenderableWidget(b); }
-    private static final int[] TAB_COLORS = {PolyUI.ACCENT_HOVER, PolyUI.SKY, PolyUI.AMBER, PolyUI.VIOLET, PolyUI.GREEN, PolyUI.SKY, PolyUI.ACCENT_HOVER};
-    private final int[] tabY = new int[7];
-    private final float[] tabHover = new float[7];
+    private static final int[] TAB_COLORS = {PolyUI.ACCENT_HOVER, PolyUI.SKY, PolyUI.AMBER, PolyUI.VIOLET, PolyUI.SKY, PolyUI.GREEN, PolyUI.SKY, PolyUI.ACCENT_HOVER};
+    private final int[] tabY = new int[8];
+    private final float[] tabHover = new float[8];
     private final List<ActionSlot> modBtnSlots = new ArrayList<>();
     private final List<ToggleSlot> toggleSlots = new ArrayList<>();
 
@@ -97,7 +104,10 @@ public class OneMenuScreen extends Screen {
         setRect(this.btnScripts, this.btnEditHud.x - 60, this.boxY + 8, 54, 22);
         setRect(this.btnTextures, this.btnScripts.x - 60, this.boxY + 8, 54, 22);
         setRect(this.btnHandPose, this.btnTextures.x - 66, this.boxY + 8, 60, 22);
-        for (int i = 0; i < 7; i++) this.tabY[i] = this.boxY + HEADER_H + 12 + i * 28;
+        for (int i = 0; i < 8; i++) this.tabY[i] = this.boxY + HEADER_H + 8 + i * 26;
+        int sx = this.boxX + 8, sw = this.sidebarW - 16;
+        setRect(this.btnShotsSide, sx, this.boxY + this.boxH - 52, sw, 20);
+        setRect(this.btnThemeSide, sx, this.boxY + this.boxH - 28, sw, 20);
 
         this.activeSearchBox = null; this.qpBox = null; this.msBox = null;
         this.bind1Box = null; this.bind2Box = null; this.profileBox = null;
@@ -112,6 +122,7 @@ public class OneMenuScreen extends Screen {
             case HUD -> initHudTab(cfg);
             case PACKS -> initPacksTab(cfg);
             case OVERLAYS -> initOverlaysTab(cfg);
+            case FX -> initFxTab(cfg);
             case PROFILES -> initProfilesTab();
             case MUSIC -> this.musicTab.init(this, this.font, this.cx, this.cy, this.cw, this.contentBottom);
             case CLIENT -> initClientTab(cfg);
@@ -144,22 +155,25 @@ public class OneMenuScreen extends Screen {
     }
 
     private void initPacksTab(LiteConfig cfg) {
-        int half = (this.cw - 8) / 2, y = this.cy + 14;
-        this.toggleSlots.add(new ToggleSlot(this.cx, y, this.cw, 24, "Fullbright (Built-in Pack)", PolyUI.AMBER, () -> this.packFb, () -> { PackManager.togglePack("fullbright", false); refreshPackFlags(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx, y + 29, half, 24, "Clear Overlays", PolyUI.SKY, () -> this.packCo, () -> { PackManager.togglePack("clear_overlays", true); refreshPackFlags(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 29, this.cw - half - 8, 24, "Clear Weather", PolyUI.SKY, () -> this.packCw, () -> { PackManager.togglePack("clear_weather", true); refreshPackFlags(); }));
-        int qy = y + 72;
-        this.toggleSlots.add(new ToggleSlot(this.cx, qy, half, 24, "Zoom Key", PolyUI.ACCENT_HOVER, () -> cfg.zoomEnabled, () -> { cfg.zoomEnabled = !cfg.zoomEnabled; LiteConfig.save(); }));
-        setRect(this.btnZoomFov, this.cx + half + 8, qy, this.cw - half - 8, 24);
-        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 29, half, 24, "Hide Potion Swirls", PolyUI.VIOLET, () -> cfg.hidePotionSwirls, () -> { cfg.hidePotionSwirls = !cfg.hidePotionSwirls; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 29, this.cw - half - 8, 24, "Toggle Sprint", PolyUI.GREEN, () -> cfg.toggleSprint, () -> { cfg.toggleSprint = !cfg.toggleSprint; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 58, this.cw, 24, "Compact Durability Tooltip", PolyUI.ACCENT_HOVER, () -> cfg.compactDurabilityTooltip, () -> { cfg.compactDurabilityTooltip = !cfg.compactDurabilityTooltip; LiteConfig.save(); }));
-        int py = qy + 100;
-        this.toggleSlots.add(new ToggleSlot(this.cx, py, half, 22, "Photo FX (Bloom)", PolyUI.AMBER, () -> cfg.photoFxEnabled, () -> { cfg.photoFxEnabled = !cfg.photoFxEnabled; LiteConfig.save(); }));
-        setRect(this.btnPhotoRes, this.cx + half + 8, py, this.cw - half - 8, 22);
-        this.toggleSlots.add(new ToggleSlot(this.cx, py + 26, half, 22, "Hide HUD in Photo", PolyUI.SKY, () -> cfg.photoHideHud, () -> { cfg.photoHideHud = !cfg.photoHideHud; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, py + 26, this.cw - half - 8, 22, "Enhance Vanilla F2", PolyUI.GREEN, () -> cfg.photoHookF2, () -> { cfg.photoHookF2 = !cfg.photoHookF2; LiteConfig.save(); }));
-        setRect(this.btnGallery, this.cx, py + 54, this.cw, 22);
+        int half = (this.cw - 8) / 2, y = this.cy + 12;
+        this.toggleSlots.add(new ToggleSlot(this.cx, y, this.cw, 22, "Fullbright (Built-in Pack)", PolyUI.AMBER, () -> this.packFb, () -> { PackManager.togglePack("fullbright", false); refreshPackFlags(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, y + 25, half, 22, "Clear Overlays", PolyUI.SKY, () -> this.packCo, () -> { PackManager.togglePack("clear_overlays", true); refreshPackFlags(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 25, this.cw - half - 8, 22, "Clear Weather", PolyUI.SKY, () -> this.packCw, () -> { PackManager.togglePack("clear_weather", true); refreshPackFlags(); }));
+        int qy = y + 63;
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy, half, 22, "Zoom Key", PolyUI.ACCENT_HOVER, () -> cfg.zoomEnabled, () -> { cfg.zoomEnabled = !cfg.zoomEnabled; LiteConfig.save(); }));
+        setRect(this.btnZoomFov, this.cx + half + 8, qy, this.cw - half - 8, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 25, half, 22, "Hide Potion Swirls", PolyUI.VIOLET, () -> cfg.hidePotionSwirls, () -> { cfg.hidePotionSwirls = !cfg.hidePotionSwirls; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 25, this.cw - half - 8, 22, "Toggle Sprint", PolyUI.GREEN, () -> cfg.toggleSprint, () -> { cfg.toggleSprint = !cfg.toggleSprint; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 50, half, 22, "Compact Durability", PolyUI.ACCENT_HOVER, () -> cfg.compactDurabilityTooltip, () -> { cfg.compactDurabilityTooltip = !cfg.compactDurabilityTooltip; LiteConfig.save(); }));
+        setRect(this.btnGuiTheme, this.cx + half + 8, qy + 50, this.cw - half - 8, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 75, half, 22, "Instant Combat Flush", PolyUI.GREEN, () -> cfg.instantCombatFlush, () -> { cfg.instantCombatFlush = !cfg.instantCombatFlush; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 75, this.cw - half - 8, 22, "No Miss Delay", PolyUI.DANGER, () -> cfg.noMissDelay, () -> { cfg.noMissDelay = !cfg.noMissDelay; LiteConfig.save(); }));
+        int py = qy + 114;
+        this.toggleSlots.add(new ToggleSlot(this.cx, py, half, 21, "Photo FX (Bloom)", PolyUI.AMBER, () -> cfg.photoFxEnabled, () -> { cfg.photoFxEnabled = !cfg.photoFxEnabled; LiteConfig.save(); }));
+        setRect(this.btnPhotoRes, this.cx + half + 8, py, this.cw - half - 8, 21);
+        this.toggleSlots.add(new ToggleSlot(this.cx, py + 24, half, 21, "Hide HUD in Photo", PolyUI.SKY, () -> cfg.photoHideHud, () -> { cfg.photoHideHud = !cfg.photoHideHud; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, py + 24, this.cw - half - 8, 21, "Enhance Vanilla F2", PolyUI.GREEN, () -> cfg.photoHookF2, () -> { cfg.photoHookF2 = !cfg.photoHookF2; LiteConfig.save(); }));
+        setRect(this.btnGallery, this.cx, py + 48, this.cw, 22);
     }
 
     private void initOverlaysTab(LiteConfig cfg) {
@@ -182,6 +196,34 @@ public class OneMenuScreen extends Screen {
         setRect(this.btnClearChat, this.cx + half + 8, this.b1Y + 30, this.cw - half - 8, 22);
         this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 57, half, 22, "Tab Ping (ms)", PolyUI.GREEN, () -> cfg.tabNumericPing, () -> { cfg.tabNumericPing = !cfg.tabNumericPing; LiteConfig.save(); }));
         this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, this.b1Y + 57, this.cw - half - 8, 22, "Chat Timestamps", PolyUI.SKY, () -> cfg.chatTimestamps, () -> { cfg.chatTimestamps = !cfg.chatTimestamps; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 84, half, 22, "Keep Chat (Persist)", PolyUI.GREEN, () -> cfg.chatPersist, () -> { cfg.chatPersist = !cfg.chatPersist; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, this.b1Y + 84, this.cw - half - 8, 22, "Shift Chat Up", PolyUI.AMBER, () -> cfg.chatShiftUp, () -> { cfg.chatShiftUp = !cfg.chatShiftUp; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 111, half, 22, "Ctrl/Shift Copy & Del", PolyUI.SKY, () -> cfg.chatCopyDelete, () -> { cfg.chatCopyDelete = !cfg.chatCopyDelete; LiteConfig.save(); }));
+        setRect(this.btnCompactWin, this.cx + half + 8, this.b1Y + 111, this.cw - half - 8, 22);
+    }
+
+    private void initFxTab(LiteConfig cfg) {
+        int half = (this.cw - 8) / 2, y = this.cy + 14;
+        this.toggleSlots.add(new ToggleSlot(this.cx, y, half, 20, "Particle Tweaks", PolyUI.ACCENT_HOVER, () -> cfg.opEnabled, () -> { cfg.opEnabled = !cfg.opEnabled; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y, this.cw - half - 8, 20, "Clean View (No Swirls)", PolyUI.VIOLET, () -> cfg.hidePotionSwirls, () -> { cfg.hidePotionSwirls = !cfg.hidePotionSwirls; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, y + 23, half, 20, "Always Crit Particles", PolyUI.AMBER, () -> cfg.opAlwaysCrit, () -> { cfg.opAlwaysCrit = !cfg.opAlwaysCrit; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 23, this.cw - half - 8, 20, "Always Sharp Particles", PolyUI.SKY, () -> cfg.opAlwaysSharp, () -> { cfg.opAlwaysSharp = !cfg.opAlwaysSharp; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, y + 46, half, 20, "Fullbright Particles", PolyUI.GREEN, () -> cfg.opFullbright, () -> { cfg.opFullbright = !cfg.opFullbright; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 46, this.cw - half - 8, 20, "Hide Block Break Dust", PolyUI.TEXT_MUTED, () -> cfg.opHideBlockBreak, () -> { cfg.opHideBlockBreak = !cfg.opHideBlockBreak; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, y + 69, half, 20, "Hide Explosions", PolyUI.DANGER, () -> cfg.opHideExplosions, () -> { cfg.opHideExplosions = !cfg.opHideExplosions; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 69, this.cw - half - 8, 20, "Hide Rain / Splash", PolyUI.SKY, () -> cfg.opHideRain, () -> { cfg.opHideRain = !cfg.opHideRain; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, y + 92, half, 20, "Hide Portal Particles", PolyUI.VIOLET, () -> cfg.opHidePortal, () -> { cfg.opHidePortal = !cfg.opHidePortal; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 92, this.cw - half - 8, 20, "Hide Smoke Particles", PolyUI.TEXT_MUTED, () -> cfg.opHideSmoke, () -> { cfg.opHideSmoke = !cfg.opHideSmoke; LiteConfig.save(); }));
+        setRect(this.btnOpScale, this.cx, y + 115, half, 20);
+        setRect(this.btnOpMult, this.cx + half + 8, y + 115, this.cw - half - 8, 20);
+
+        int by = y + 150;
+        this.toggleSlots.add(new ToggleSlot(this.cx, by, half, 20, "Motion Blur (Low-Spec Safe)", PolyUI.SKY, () -> cfg.blurEnabled, () -> { cfg.blurEnabled = !cfg.blurEnabled; LiteConfig.save(); }));
+        setRect(this.btnBlurStyle, this.cx + half + 8, by, this.cw - half - 8, 20);
+        this.toggleSlots.add(new ToggleSlot(this.cx, by + 23, half, 20, "Turn-Only Motion Blur", PolyUI.GREEN, () -> cfg.blurTurnOnly, () -> { cfg.blurTurnOnly = !cfg.blurTurnOnly; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, by + 23, this.cw - half - 8, 20, "Hide Blur in Menus", PolyUI.AMBER, () -> cfg.blurHideInGui, () -> { cfg.blurHideInGui = !cfg.blurHideInGui; LiteConfig.save(); }));
+        this.blurStrY = by + 48;
+        this.blurSensY = this.blurStrY + this.ovSlH + 5;
     }
 
     private void initProfilesTab() {
@@ -336,8 +378,11 @@ public class OneMenuScreen extends Screen {
     private void setOverlayFromMouse(int idx, double mx) {
         float t = (float) Math.max(0.0, Math.min(1.0, (mx - (this.cx + 8)) / Math.max(1.0, this.cw - 16)));
         float snapped = Math.round(t * 20.0f) / 20.0f;
-        if (idx == 0) LiteConfig.get().lowFireOffset = snapped;
-        else LiteConfig.get().lowShieldOffset = snapped;
+        LiteConfig c = LiteConfig.get();
+        if (idx == 0) c.lowFireOffset = snapped;
+        else if (idx == 1) c.lowShieldOffset = snapped;
+        else if (idx == 2) c.blurStrength = Math.max(0.05f, Math.min(0.85f, 0.05f + t * 0.80f));
+        else if (idx == 3) c.blurTurnThreshold = Math.max(0.05f, Math.min(0.80f, 0.05f + t * 0.75f));
     }
 
     private static void setRect(PolyUI.Btn b, int x, int y, int w, int h) { b.x = x; b.y = y; b.w = w; b.h = h; }
@@ -360,34 +405,42 @@ public class OneMenuScreen extends Screen {
         this.lastFrameNs = now;
         LiteConfig cfg = LiteConfig.get();
         g.fill(0, 0, this.width, this.height, cfg.lowSpecMode ? 0xBB05070C : 0x9005070C);
-        PolyUI.drawCard(g, this.boxX, this.boxY, this.boxW, this.boxH, 8, PolyUI.SURFACE, PolyUI.BORDER, PolyUI.SHEEN, !cfg.lowSpecMode);
+        PolyUI.drawCard(g, this.boxX, this.boxY, this.boxW, this.boxH, 8, PolyUI.SURFACE, PolyUI.BORDER_HOVER, PolyUI.SHEEN_BRIGHT, !cfg.lowSpecMode);
+        PolyUI.roundedFill(g, this.boxX + 1, this.boxY + 1, this.boxW - 2, HEADER_H - 1, 6, PolyUI.DOCK_BG);
+        g.fill(this.boxX + 1, this.boxY + HEADER_H + 1, this.boxX + this.sidebarW, this.boxY + this.boxH - 1, PolyUI.withAlpha(PolyUI.INPUT_BG, 0x70));
         g.fill(this.boxX + 1, this.boxY + HEADER_H, this.boxX + this.boxW - 1, this.boxY + HEADER_H + 1, PolyUI.BORDER);
         g.fill(this.boxX + this.sidebarW, this.boxY + HEADER_H + 1, this.boxX + this.sidebarW + 1, this.boxY + this.boxH - 1, PolyUI.BORDER);
 
-        PolyUI.drawGlowDot(g, this.boxX + 14, this.boxY + 16, PolyUI.ACCENT);
+        PolyUI.drawGlowDot(g, this.boxX + 14, this.boxY + 16, PolyUI.ACCENT_HOVER);
         String brand = "LITECLIENT";
-        g.text(this.font, brand, this.boxX + 24, this.boxY + 15, PolyUI.TEXT_PRIMARY, true);
-        int pillX = this.boxX + 24 + this.font.width(brand) + 8;
-        if (pillX + 54 < this.btnHandPose.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "LiteMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x60));
+        g.text(this.font, brand, this.boxX + 25, this.boxY + 15, PolyUI.TEXT_PRIMARY, true);
+        int pillX = this.boxX + 25 + this.font.width(brand) + 8;
+        if (pillX + 54 < this.btnHandPose.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "LiteMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT_HOVER, 0x70));
         this.btnHandPose.draw(g, this.font, mx, my, true, dt); this.btnTextures.draw(g, this.font, mx, my, true, dt); this.btnScripts.draw(g, this.font, mx, my, true, dt); this.btnEditHud.draw(g, this.font, mx, my, true, dt); this.btnClose.draw(g, this.font, mx, my, true, dt);
 
         int tx = this.boxX + 8, tw = this.sidebarW - 16;
-        for (int i = 0; i < 7; i++) {
-            boolean active = this.currentTab.ordinal() == i, hov = hit(mx, my, tx, this.tabY[i], tw, 24);
-            this.tabHover[i] += ((hov ? 1.0f : 0.0f) - this.tabHover[i]) * Math.min(1.0f, dt * 14.0f);
-            int bg = active ? PolyUI.CARD_SELECTED : PolyUI.lerpColor(0x00181E2E, PolyUI.CARD_HOVER, this.tabHover[i]);
-            int bd = active ? PolyUI.withAlpha(TAB_COLORS[i], 0x80) : (this.tabHover[i] > 0.1f ? PolyUI.BORDER : 0);
-            PolyUI.drawCard(g, tx, this.tabY[i], tw, 24, 6, bg, bd, active ? PolyUI.SHEEN : 0, false);
-            if (active) PolyUI.roundedFill(g, tx + 3, this.tabY[i] + 6, 2, 12, 1, TAB_COLORS[i]);
-            PolyUI.drawGlowDot(g, tx + (active ? 10 : 8), this.tabY[i] + 9, active ? TAB_COLORS[i] : PolyUI.TEXT_DIM);
-            g.text(this.font, this.font.plainSubstrByWidth(TAB_LABELS[i], tw - 22), tx + 19, this.tabY[i] + 8, active ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, active);
+        for (int i = 0; i < 8; i++) {
+            boolean active = this.currentTab.ordinal() == i, hov = hit(mx, my, tx, this.tabY[i], tw, 23);
+            this.tabHover[i] += ((hov ? 1.0f : 0.0f) - this.tabHover[i]) * Math.min(1.0f, dt * 15.0f);
+            int bg = active ? PolyUI.withAlpha(TAB_COLORS[i], 0x26) : PolyUI.lerpColor(0x00181E2E, PolyUI.CARD_HOVER, this.tabHover[i]);
+            int bd = active ? PolyUI.withAlpha(TAB_COLORS[i], 0x95) : (this.tabHover[i] > 0.1f ? PolyUI.BORDER : 0);
+            PolyUI.drawCard(g, tx, this.tabY[i], tw, 23, 6, bg, bd, active ? PolyUI.SHEEN_BRIGHT : 0, active);
+            if (active) PolyUI.roundedFill(g, tx + 3, this.tabY[i] + 5, 3, 13, 1, TAB_COLORS[i]);
+            PolyUI.drawGlowDot(g, tx + (active ? 11 : 8), this.tabY[i] + 9, active ? TAB_COLORS[i] : PolyUI.TEXT_DIM);
+            g.text(this.font, this.font.plainSubstrByWidth(TAB_LABELS[i], tw - 24), tx + 21, this.tabY[i] + 8, active ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, active);
         }
+        g.fill(tx + 4, this.btnShotsSide.y - 6, tx + tw - 4, this.btnShotsSide.y - 5, PolyUI.BORDER);
+        this.btnShotsSide.draw(g, this.font, mx, my, true, dt);
+        PolyUI.drawGlowDot(g, this.btnShotsSide.x + 8, this.btnShotsSide.y + 7, PolyUI.AMBER);
+        this.btnThemeSide.draw(g, this.font, mx, my, true, dt);
+        PolyUI.drawGlowDot(g, this.btnThemeSide.x + 8, this.btnThemeSide.y + 7, PolyUI.ACCENT_HOVER);
 
         switch (this.currentTab) {
             case MODS -> renderModsTab(g, mx, my, dt);
             case HUD -> renderHudTab(g, mx, my, dt, cfg);
             case PACKS -> renderPacksTab(g, mx, my, dt, cfg);
             case OVERLAYS -> renderOverlaysTab(g, mx, my, dt, cfg);
+            case FX -> renderFxTab(g, mx, my, dt, cfg);
             case PROFILES -> renderProfilesTab(g, mx, my, dt, cfg);
             case MUSIC -> this.musicTab.render(g, this.font, mx, my, dt);
             case CLIENT -> renderClientTab(g, mx, my, dt);
@@ -439,14 +492,17 @@ public class OneMenuScreen extends Screen {
     }
 
     private void renderPacksTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
-        g.text(this.font, "Built-in Resource Packs", this.cx, this.cy + 2, PolyUI.AMBER, true);
-        g.text(this.font, "Zoom & Gameplay Tweaks", this.cx, this.cy + 74, PolyUI.TEXT_MUTED, true);
+        g.text(this.font, "Built-in Resource Packs", this.cx, this.cy + 1, PolyUI.AMBER, true);
+        g.text(this.font, "Zoom, PvP & Gameplay Tweaks", this.cx, this.cy + 64, PolyUI.TEXT_MUTED, true);
         for (ToggleSlot t : this.toggleSlots) drawToggle(g, t, mx, my, dt);
         this.btnZoomFov.draw(g, this.font, mx, my, true, dt);
-        g.centeredText(this.font, "Zoom FOV: " + Math.round(cfg.zoomFovMultiplier * 100f) + "%", this.btnZoomFov.x + this.btnZoomFov.w / 2, this.btnZoomFov.y + 8, PolyUI.ACCENT_HOVER);
-        g.text(this.font, "Photo Studio (F9 Key)", this.cx, this.cy + 174, PolyUI.AMBER, true);
+        g.centeredText(this.font, "Zoom FOV: " + Math.round(cfg.zoomFovMultiplier * 100f) + "%", this.btnZoomFov.x + this.btnZoomFov.w / 2, this.btnZoomFov.y + 7, PolyUI.ACCENT_HOVER);
+        g.text(this.font, "Photo Studio (F9 Key)", this.cx, this.cy + 178, PolyUI.AMBER, true);
         this.btnPhotoRes.draw(g, this.font, mx, my, true, dt);
         g.centeredText(this.font, "Res: " + com.liteclient.hud.LitePhotoMode.resName(cfg.photoResMode), this.btnPhotoRes.x + this.btnPhotoRes.w / 2, this.btnPhotoRes.y + 7, PolyUI.SKY);
+        this.btnGuiTheme.draw(g, this.font, mx, my, true, dt);
+        int gtCol = switch (Math.floorMod(cfg.guiThemeMode, 5)) { case 1 -> PolyUI.VIOLET; case 2 -> PolyUI.AMBER; case 3 -> PolyUI.SKY; case 4 -> PolyUI.GREEN; default -> PolyUI.TEXT_MUTED; };
+        g.centeredText(this.font, "GUI: " + com.liteclient.hud.LiteGuiThemeHelper.modeName(cfg.guiThemeMode), this.btnGuiTheme.x + this.btnGuiTheme.w / 2, this.btnGuiTheme.y + 8, gtCol);
         this.btnGallery.draw(g, this.font, mx, my, true, dt);
     }
 
@@ -465,17 +521,41 @@ public class OneMenuScreen extends Screen {
         g.text(this.font, "Quick Bind 2", this.b2X, this.b2Y - 10, PolyUI.TEXT_DIM, false);
         PolyUI.drawCard(g, this.b2X, this.b2Y, this.b2W, 22, 6, PolyUI.INPUT_BG, this.bind2Box != null && this.bind2Box.isFocused() ? PolyUI.ACCENT : PolyUI.BORDER, 0, false);
         this.btnClearChat.draw(g, this.font, mx, my, true, dt);
+        this.btnCompactWin.draw(g, this.font, mx, my, true, dt);
+        g.centeredText(this.font, "Compact Win: " + cfg.compactChatWindow + "L", this.btnCompactWin.x + this.btnCompactWin.w / 2, this.btnCompactWin.y + 7, PolyUI.GREEN);
+    }
+
+    private void renderFxTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
+        g.text(this.font, "Particle Tweaks", this.cx, this.cy + 2, PolyUI.ACCENT_HOVER, true);
+        for (ToggleSlot t : this.toggleSlots) drawToggle(g, t, mx, my, dt);
+        this.btnOpScale.draw(g, this.font, mx, my, true, dt);
+        g.centeredText(this.font, String.format(Locale.ROOT, "Size: %.2fx", cfg.opScale), this.btnOpScale.x + this.btnOpScale.w / 2, this.btnOpScale.y + 6, PolyUI.AMBER);
+        this.btnOpMult.draw(g, this.font, mx, my, true, dt);
+        g.centeredText(this.font, "Hit Mult: " + cfg.opMultiplier + "x", this.btnOpMult.x + this.btnOpMult.w / 2, this.btnOpMult.y + 6, PolyUI.SKY);
+
+        g.text(this.font, "Motion Blur (Auto-off in Low-Spec Mode)", this.cx, this.cy + 152, PolyUI.SKY, true);
+        this.btnBlurStyle.draw(g, this.font, mx, my, true, dt);
+        g.centeredText(this.font, "Style: " + com.liteclient.hud.LiteBlurController.styleName(cfg.blurStyle), this.btnBlurStyle.x + this.btnBlurStyle.w / 2, this.btnBlurStyle.y + 6, PolyUI.SKY);
+        float sn = (cfg.blurStrength - 0.05f) / 0.80f;
+        float tn = (cfg.blurTurnThreshold - 0.05f) / 0.75f;
+        drawOvSlider(g, this.blurStrY, "Blur Strength", Math.round(cfg.blurStrength * 100f) + "%", Math.max(0f, Math.min(1f, sn)), PolyUI.SKY, this.dragOverlay == 2 || hit(mx, my, this.cx, this.blurStrY, this.cw, this.ovSlH));
+        drawOvSlider(g, this.blurSensY, "Turn Threshold", Math.round(cfg.blurTurnThreshold * 100f) + "%", Math.max(0f, Math.min(1f, tn)), PolyUI.AMBER, this.dragOverlay == 3 || hit(mx, my, this.cx, this.blurSensY, this.cw, this.ovSlH));
     }
 
     private void drawOvSlider(GuiGraphicsExtractor g, int y, String lbl, String val, float norm, int col, boolean hov) {
         PolyUI.drawCard(g, this.cx, y, this.cw, this.ovSlH, 6, hov ? PolyUI.CARD_HOVER : PolyUI.CARD_BG, hov ? col : PolyUI.BORDER, PolyUI.SHEEN, false);
-        g.text(this.font, lbl, this.cx + 8, y + 4, PolyUI.TEXT_PRIMARY, false);
-        g.text(this.font, val, this.cx + this.cw - this.font.width(val) - 8, y + 4, col, false);
-        int tx = this.cx + 8, tw = this.cw - 16, ty = y + 18;
-        PolyUI.roundedFill(g, tx, ty, tw, 4, 2, PolyUI.INPUT_BG);
-        int fw = norm <= 0.001f ? 0 : Math.max(4, Math.round(tw * norm));
-        if (fw > 0) PolyUI.roundedFill(g, tx, ty, fw, 4, 2, col);
-        PolyUI.roundedFill(g, Math.max(tx, Math.min(tx + tw - 6, tx + fw - 3)), ty - 2, 6, 8, 3, PolyUI.TEXT_PRIMARY);
+        g.text(this.font, lbl, this.cx + 9, y + 4, PolyUI.TEXT_PRIMARY, false);
+        PolyUI.drawPill(g, this.font, this.cx + this.cw - this.font.width(val) - 18, y + 2, 12, val, col, PolyUI.withAlpha(col, 0x22), PolyUI.withAlpha(col, 0x60));
+        int tx = this.cx + 9, tw = this.cw - 18, ty = y + 18;
+        PolyUI.roundedFill(g, tx, ty, tw, 5, 2, PolyUI.INPUT_BG);
+        int fw = norm <= 0.001f ? 0 : Math.max(5, Math.round(tw * norm));
+        if (fw > 0) {
+            PolyUI.roundedFill(g, tx, ty, fw, 5, 2, col);
+            g.fill(tx + 2, ty + 1, tx + Math.max(3, fw - 2), ty + 2, PolyUI.withAlpha(0xFFFFFF, 0x45));
+        }
+        int kx = Math.max(tx, Math.min(tx + tw - 8, tx + fw - 4));
+        PolyUI.roundedFill(g, kx, ty - 2, 8, 9, 4, PolyUI.TEXT_PRIMARY);
+        PolyUI.roundedFill(g, kx + 2, ty, 4, 5, 2, col);
     }
 
     private void renderProfilesTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
@@ -511,14 +591,17 @@ public class OneMenuScreen extends Screen {
     }
 
     private void drawToggle(GuiGraphicsExtractor g, ToggleSlot t, int mx, int my, float dt) {
-        boolean on = t.getter.get(), hov = t.hit(mx, my); float sp = Math.min(1.0f, dt * 15.0f);
+        boolean on = t.getter.get(), hov = t.hit(mx, my); float sp = Math.min(1.0f, dt * 16.0f);
         t.knob += ((on ? 1.0f : 0.0f) - t.knob) * sp; t.hover += ((hov ? 1.0f : 0.0f) - t.hover) * sp;
-        PolyUI.drawCard(g, t.x, t.y, t.w, t.h, 6, PolyUI.lerpColor(on ? PolyUI.withAlpha(t.accent, 0x22) : PolyUI.CARD_BG, PolyUI.CARD_HOVER, t.hover * 0.7f), PolyUI.lerpColor(on ? PolyUI.withAlpha(t.accent, 0x70) : PolyUI.BORDER, on ? t.accent : PolyUI.BORDER_HOVER, t.hover), PolyUI.SHEEN, false);
-        int sw = 26, sh = 12, sx = t.x + t.w - sw - 6, sy = t.y + (t.h - sh) / 2;
+        int bg = PolyUI.lerpColor(on ? PolyUI.withAlpha(t.accent, 0x28) : PolyUI.CARD_BG, PolyUI.CARD_HOVER, t.hover * 0.65f);
+        int bd = PolyUI.lerpColor(on ? PolyUI.withAlpha(t.accent, 0x85) : PolyUI.BORDER, on ? t.accent : PolyUI.BORDER_HOVER, t.hover);
+        PolyUI.drawCard(g, t.x, t.y, t.w, t.h, 6, bg, bd, on ? PolyUI.SHEEN_BRIGHT : PolyUI.SHEEN, false);
+        if (on) PolyUI.roundedFill(g, t.x + 2, t.y + 4, 2, t.h - 8, 1, t.accent);
+        int sw = 28, sh = 13, sx = t.x + t.w - sw - 6, sy = t.y + (t.h - sh) / 2;
         PolyUI.roundedFill(g, sx, sy, sw, sh, 6, PolyUI.lerpColor(PolyUI.INPUT_BG, t.accent, t.knob));
-        PolyUI.roundedOutline(g, sx, sy, sw, sh, 6, on ? t.accent : PolyUI.BORDER_HOVER);
-        PolyUI.roundedFill(g, sx + 2 + Math.round(t.knob * 14.0f), sy + 2, 8, 8, 4, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED);
-        g.text(this.font, this.font.plainSubstrByWidth(t.label, Math.max(20, sx - t.x - 12)), t.x + 8, t.y + (t.h - 8) / 2, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, false);
+        PolyUI.roundedOutline(g, sx, sy, sw, sh, 6, on ? PolyUI.lerpColor(t.accent, 0xFFFFFFFF, 0.25f) : PolyUI.BORDER_HOVER);
+        PolyUI.roundedFill(g, sx + 2 + Math.round(t.knob * 15.0f), sy + 2, 9, 9, 4, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED);
+        g.text(this.font, this.font.plainSubstrByWidth(t.label, Math.max(20, sx - t.x - 14)), t.x + (on ? 9 : 8), t.y + (t.h - 8) / 2, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, on);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean dbl) {
@@ -536,8 +619,10 @@ public class OneMenuScreen extends Screen {
         if (this.btnTextures.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteTextureEditorScreen(this)); return true; }
         if (this.btnScripts.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteScriptsScreen(this)); return true; }
         if (this.btnEditHud.hit(mx, my)) { this.minecraft.gui.setScreen(new HudEditorScreen(this)); return true; }
+        if (this.btnShotsSide.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteScreenshotsScreen(this)); return true; }
+        if (this.btnThemeSide.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteThemeScreen(this)); return true; }
         int tx = this.boxX + 8, tw = this.sidebarW - 16;
-        for (int i = 0; i < 7; i++) if (hit(mx, my, tx, this.tabY[i], tw, 24)) { switchTab(Tab.values()[i]); return true; }
+        for (int i = 0; i < 8; i++) if (hit(mx, my, tx, this.tabY[i], tw, 23)) { switchTab(Tab.values()[i]); return true; }
         for (ToggleSlot t : this.toggleSlots) if (t.hit(mx, my)) { t.onToggle.run(); return true; }
 
         LiteConfig cfg = LiteConfig.get();
@@ -575,12 +660,20 @@ public class OneMenuScreen extends Screen {
         } else if (this.currentTab == Tab.PACKS) {
             if (this.btnZoomFov.hit(mx, my)) { cfg.zoomFovMultiplier = cfg.zoomFovMultiplier <= 0.16f ? 0.50f : (cfg.zoomFovMultiplier - 0.10f); LiteConfig.save(); return true; }
             if (this.btnPhotoRes.hit(mx, my)) { cfg.photoResMode = (cfg.photoResMode + 1) % 4; LiteConfig.save(); return true; }
+            if (this.btnGuiTheme.hit(mx, my)) { cfg.guiThemeMode = (cfg.guiThemeMode + 1) % 5; LiteConfig.save(); return true; }
             if (this.btnGallery.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteScreenshotsScreen(this)); return true; }
         } else if (this.currentTab == Tab.OVERLAYS) {
             if (hit(mx, my, this.cx, this.fireY, this.cw, this.ovSlH)) { this.dragOverlay = 0; setOverlayFromMouse(0, mx); return true; }
             if (hit(mx, my, this.cx, this.shieldY, this.cw, this.ovSlH)) { this.dragOverlay = 1; setOverlayFromMouse(1, mx); return true; }
             if (this.btnChatLimit.hit(mx, my)) { cfg.chatHistoryLimit = cfg.chatHistoryLimit >= 2000 ? 100 : (cfg.chatHistoryLimit >= 1000 ? 2000 : (cfg.chatHistoryLimit >= 500 ? 1000 : 500)); LiteConfig.save(); return true; }
-            if (this.btnClearChat.hit(mx, my)) { if (this.minecraft != null) this.minecraft.gui.hud.getChat().clearMessages(false); return true; }
+            if (this.btnClearChat.hit(mx, my)) { if (this.minecraft != null) { com.liteclient.hud.LiteChatHelper.allowNextClear = true; this.minecraft.gui.hud.getChat().clearMessages(false); } return true; }
+            if (this.btnCompactWin.hit(mx, my)) { cfg.compactChatWindow = cfg.compactChatWindow >= 24 ? 6 : (cfg.compactChatWindow >= 12 ? 24 : 12); LiteConfig.save(); return true; }
+        } else if (this.currentTab == Tab.FX) {
+            if (this.btnOpScale.hit(mx, my)) { cfg.opScale = cfg.opScale >= 2.4f ? 0.5f : (float) Math.round((cfg.opScale + 0.25f) * 100f) / 100f; LiteConfig.save(); return true; }
+            if (this.btnOpMult.hit(mx, my)) { cfg.opMultiplier = cfg.opMultiplier >= 4 ? 1 : cfg.opMultiplier + 1; LiteConfig.save(); return true; }
+            if (this.btnBlurStyle.hit(mx, my)) { cfg.blurStyle = (cfg.blurStyle + 1) % 4; LiteConfig.save(); return true; }
+            if (hit(mx, my, this.cx, this.blurStrY, this.cw, this.ovSlH)) { this.dragOverlay = 2; setOverlayFromMouse(2, mx); return true; }
+            if (hit(mx, my, this.cx, this.blurSensY, this.cw, this.ovSlH)) { this.dragOverlay = 3; setOverlayFromMouse(3, mx); return true; }
         } else if (this.currentTab == Tab.PROFILES) {
             if (this.btnServerRules.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteServerProfilesScreen(this)); return true; }
             if (this.btnSaveProfile.hit(mx, my)) {

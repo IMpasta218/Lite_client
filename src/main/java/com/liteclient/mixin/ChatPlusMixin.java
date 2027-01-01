@@ -4,7 +4,7 @@ import com.liteclient.config.EmojiManager;
 import com.liteclient.config.LiteConfig;
 import com.liteclient.gui.LiteEmojiScreen;
 import com.liteclient.gui.PolyUI;
-import com.liteclient.hud.LiteMediaController;
+import com.liteclient.hud.LiteChatHelper;
 import com.liteclient.hud.LiteMediaController;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -41,7 +41,9 @@ public abstract class ChatPlusMixin extends Screen {
     @Unique private final List<EmojiManager.EmojiEntry> liteclient$autoHits = new ArrayList<>(5);
     @Unique private int liteclient$autoStart = -1;
     @Unique private int liteclient$b1X, liteclient$b1W, liteclient$b2X, liteclient$b2W;
-    @Unique private int liteclient$clrX, liteclient$clrW, liteclient$emX, liteclient$emW, liteclient$barY;
+    @Unique private boolean liteclient$findOpen = false;
+    @Unique private EditBox liteclient$findBox;
+    @Unique private int liteclient$findX, liteclient$findW, liteclient$clrX, liteclient$clrW, liteclient$emX, liteclient$emW, liteclient$barY;
     @Unique private int liteclient$popX, liteclient$popY, liteclient$popW, liteclient$popH;
 
     protected ChatPlusMixin(Component title) { super(title); }
@@ -61,12 +63,15 @@ public abstract class ChatPlusMixin extends Screen {
         this.liteclient$emW = 36; this.liteclient$clrW = 34;
         String b1 = LiteConfig.get().chatBind1 == null ? "" : LiteConfig.get().chatBind1.trim();
         String b2 = LiteConfig.get().chatBind2 == null ? "" : LiteConfig.get().chatBind2.trim();
-        this.liteclient$b1W = 0;
-        this.liteclient$b2W = 0;
+        this.liteclient$findOpen = false;
+        this.liteclient$findW = 30;
+        this.liteclient$b1W = b1.isEmpty() ? 0 : Math.min(54, this.font.width(b1) + 10);
+        this.liteclient$b2W = b2.isEmpty() ? 0 : Math.min(54, this.font.width(b2) + 10);
 
         int x = this.width - 4;
         this.liteclient$emX = x - this.liteclient$emW; x = this.liteclient$emX - 3;
         this.liteclient$clrX = x - this.liteclient$clrW; x = this.liteclient$clrX - 3;
+        this.liteclient$findX = x - this.liteclient$findW; x = this.liteclient$findX - 3;
         if (this.liteclient$b2W > 0) { this.liteclient$b2X = x - this.liteclient$b2W; x = this.liteclient$b2X - 3; }
         if (this.liteclient$b1W > 0) { this.liteclient$b1X = x - this.liteclient$b1W; x = this.liteclient$b1X - 4; }
         if (this.input != null) { this.input.setX(6); this.input.setWidth(Math.max(60, x - 8)); }
@@ -83,6 +88,13 @@ public abstract class ChatPlusMixin extends Screen {
         this.liteclient$emojiBox.setVisible(false);
         this.liteclient$emojiBox.setResponder(v -> { this.liteclient$emojiQuery = v == null ? "" : v.trim().toLowerCase(Locale.ROOT).replace(":", ""); this.liteclient$emojiScroll = 0.0; liteclient$filterEmojis(); });
         this.addRenderableWidget(this.liteclient$emojiBox);
+        this.liteclient$findBox = new EditBox(this.font, this.liteclient$findX - 96, this.liteclient$barY - 17, 118, 12, Component.literal("Filter chat"));
+        this.liteclient$findBox.setBordered(false); this.liteclient$findBox.setMaxLength(40);
+        this.liteclient$findBox.setTextColor(PolyUI.TEXT_PRIMARY);
+        this.liteclient$findBox.setHint(Component.literal("Filter chat..."));
+        this.liteclient$findBox.setVisible(false);
+        this.liteclient$findBox.setResponder(q -> { if (this.minecraft != null) LiteChatHelper.applySearch(this.minecraft.gui.hud.getChat(), q); });
+        this.addWidget(this.liteclient$findBox);
         liteclient$filterEmojis();
     }
 
@@ -145,7 +157,14 @@ public abstract class ChatPlusMixin extends Screen {
         String b2 = LiteConfig.get().chatBind2 == null ? "" : LiteConfig.get().chatBind2.trim();
         if (this.liteclient$b1W > 0) liteclient$chip(g, this.liteclient$b1X, y, this.liteclient$b1W, h, this.font.plainSubstrByWidth(b1, this.liteclient$b1W - 6), PolyUI.GREEN, liteclient$hit(mx, my, this.liteclient$b1X, y, this.liteclient$b1W, h));
         if (this.liteclient$b2W > 0) liteclient$chip(g, this.liteclient$b2X, y, this.liteclient$b2W, h, this.font.plainSubstrByWidth(b2, this.liteclient$b2W - 6), PolyUI.SKY, liteclient$hit(mx, my, this.liteclient$b2X, y, this.liteclient$b2W, h));
+        liteclient$chip(g, this.liteclient$findX, y, this.liteclient$findW, h, "Find", this.liteclient$findOpen ? PolyUI.SKY : PolyUI.TEXT_MUTED, this.liteclient$findOpen || liteclient$hit(mx, my, this.liteclient$findX, y, this.liteclient$findW, h));
         liteclient$chip(g, this.liteclient$clrX, y, this.liteclient$clrW, h, "Clear", PolyUI.DANGER, liteclient$hit(mx, my, this.liteclient$clrX, y, this.liteclient$clrW, h));
+        if (this.liteclient$findOpen && this.liteclient$findBox != null) {
+            PolyUI.drawCard(g, this.liteclient$findX - 102, y - 20, 128, 17, 4, PolyUI.INPUT_BG, this.liteclient$findBox.isFocused() ? PolyUI.SKY : PolyUI.BORDER, 0, false);
+            this.liteclient$findBox.extractRenderState(g, mx, my, delta);
+        }
+        String _toast = LiteChatHelper.activeToast();
+        if (!_toast.isEmpty()) PolyUI.drawPill(g, this.font, 6, y - 19, 14, _toast, PolyUI.GREEN, PolyUI.withAlpha(PolyUI.BG_BASE, 0xD0), PolyUI.GREEN);
         liteclient$chip(g, this.liteclient$emX, y, this.liteclient$emW, h, "Emoji", this.liteclient$emojiOpen ? PolyUI.ACCENT_HOVER : PolyUI.AMBER, this.liteclient$emojiOpen || liteclient$hit(mx, my, this.liteclient$emX, y, this.liteclient$emW, h));
 
         liteclient$updateAuto();
@@ -231,7 +250,26 @@ public abstract class ChatPlusMixin extends Screen {
             if (!liteclient$hit(mx, my, this.liteclient$emX, y, this.liteclient$emW, h)) liteclient$toggleEmoji(false);
         }
         if (liteclient$hit(mx, my, this.liteclient$emX, y, this.liteclient$emW, h)) { liteclient$toggleEmoji(!this.liteclient$emojiOpen); cir.setReturnValue(true); return; }
-        if (liteclient$hit(mx, my, this.liteclient$clrX, y, this.liteclient$clrW, h)) { if (this.minecraft != null) this.minecraft.gui.hud.getChat().clearMessages(false); cir.setReturnValue(true); return; }
+        if (liteclient$hit(mx, my, this.liteclient$findX, y, this.liteclient$findW, h)) {
+            this.liteclient$findOpen = !this.liteclient$findOpen;
+            if (this.liteclient$findBox != null) {
+                this.liteclient$findBox.setVisible(this.liteclient$findOpen);
+                this.liteclient$findBox.setFocused(this.liteclient$findOpen);
+                this.setFocused(this.liteclient$findOpen ? this.liteclient$findBox : this.input);
+                if (!this.liteclient$findOpen) { this.liteclient$findBox.setValue(""); if (this.minecraft != null) LiteChatHelper.applySearch(this.minecraft.gui.hud.getChat(), ""); }
+            }
+            cir.setReturnValue(true); return;
+        }
+        if (this.liteclient$findOpen && this.liteclient$findBox != null && liteclient$hit(mx, my, this.liteclient$findX - 102, y - 20, 128, 17)) {
+            this.liteclient$findBox.mouseClicked(e, dbl); this.setFocused(this.liteclient$findBox); this.liteclient$findBox.setFocused(true); cir.setReturnValue(true); return;
+        }
+        if (LiteConfig.get().chatCopyDelete && this.minecraft != null && my < y - 22 && !this.liteclient$emojiOpen) {
+            boolean ctrl = (e.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0;
+            boolean shift = (e.modifiers() & GLFW.GLFW_MOD_SHIFT) != 0;
+            if (ctrl) { LiteChatHelper.copyLineAt(this.minecraft.gui.hud.getChat(), mx, my); cir.setReturnValue(true); return; }
+            if (shift) { LiteChatHelper.deleteLineAt(this.minecraft.gui.hud.getChat(), mx, my); cir.setReturnValue(true); return; }
+        }
+        if (liteclient$hit(mx, my, this.liteclient$clrX, y, this.liteclient$clrW, h)) { if (this.minecraft != null) { LiteChatHelper.allowNextClear = true; this.minecraft.gui.hud.getChat().clearMessages(false); } cir.setReturnValue(true); return; }
         if (this.liteclient$b1W > 0 && liteclient$hit(mx, my, this.liteclient$b1X, y, this.liteclient$b1W, h)) { this.handleChatInput(LiteConfig.get().chatBind1.trim(), true); cir.setReturnValue(true); return; }
         if (this.liteclient$b2W > 0 && liteclient$hit(mx, my, this.liteclient$b2X, y, this.liteclient$b2W, h)) { this.handleChatInput(LiteConfig.get().chatBind2.trim(), true); cir.setReturnValue(true); }
     }
@@ -245,6 +283,15 @@ public abstract class ChatPlusMixin extends Screen {
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
     private void liteclient$keyChatPlus(KeyEvent e, CallbackInfoReturnable<Boolean> cir) {
+        if (this.liteclient$findOpen && this.liteclient$findBox != null && this.liteclient$findBox.isFocused()) {
+            if (e.key() == GLFW.GLFW_KEY_ESCAPE) {
+                this.liteclient$findOpen = false; this.liteclient$findBox.setVisible(false); this.liteclient$findBox.setFocused(false); this.liteclient$findBox.setValue("");
+                if (this.minecraft != null) LiteChatHelper.applySearch(this.minecraft.gui.hud.getChat(), "");
+                if (this.input != null) { this.input.setFocused(true); this.setFocused(this.input); }
+                cir.setReturnValue(true); return;
+            }
+            if (this.liteclient$findBox.keyPressed(e)) { cir.setReturnValue(true); return; }
+        }
         if (!this.liteclient$emojiOpen || this.liteclient$emojiBox == null || !this.liteclient$emojiBox.isFocused()) return;
         if (e.key() == GLFW.GLFW_KEY_ESCAPE) { liteclient$toggleEmoji(false); cir.setReturnValue(true); return; }
         if ((e.key() == GLFW.GLFW_KEY_ENTER || e.key() == GLFW.GLFW_KEY_KP_ENTER) && !this.liteclient$hits.isEmpty()) {
@@ -254,7 +301,13 @@ public abstract class ChatPlusMixin extends Screen {
         if (this.liteclient$emojiBox.keyPressed(e)) cir.setReturnValue(true);
     }
 
+    @Override public void removed() {
+        if (this.minecraft != null && !LiteChatHelper.searchQuery.isEmpty()) LiteChatHelper.applySearch(this.minecraft.gui.hud.getChat(), "");
+        super.removed();
+    }
+
     @Override public boolean charTyped(CharacterEvent e) {
+        if (this.liteclient$findOpen && this.liteclient$findBox != null && this.liteclient$findBox.isFocused()) return this.liteclient$findBox.charTyped(e);
         if (this.liteclient$emojiOpen && this.liteclient$emojiBox != null && this.liteclient$emojiBox.isFocused()) return this.liteclient$emojiBox.charTyped(e);
         return super.charTyped(e);
     }

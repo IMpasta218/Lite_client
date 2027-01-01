@@ -64,6 +64,7 @@ public final class PlaylistManager {
             }
         } catch (Throwable ignored) {}
         scanLocalFiles();
+        java.util.concurrent.CompletableFuture.runAsync(PlaylistManager::extractPendingMp4s);
     }
 
     public static synchronized void save() {
@@ -75,6 +76,23 @@ public final class PlaylistManager {
 
     private static void ensure() { if (!loaded) load(); }
     public static synchronized Data getData() { ensure(); return data; }
+
+    public static int extractPendingMp4s() {
+        if (!Files.isDirectory(MUSIC_DIR)) return 0;
+        List<Path> mp4s = new ArrayList<>();
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(MUSIC_DIR, "*.mp4")) {
+            for (Path p : ds) if (Files.isRegularFile(p)) mp4s.add(p);
+        } catch (Throwable ignored) {}
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(MUSIC_DIR, "*.MP4")) {
+            for (Path p : ds) if (Files.isRegularFile(p)) mp4s.add(p);
+        } catch (Throwable ignored) {}
+        int ok = 0;
+        for (Path p : mp4s) {
+            if (com.liteclient.hud.LiteLocalAudio.extractAudioFromMp4(p, MUSIC_DIR) != null) ok++;
+        }
+        if (ok > 0) scanLocalFiles();
+        return ok;
+    }
 
     public static synchronized void scanLocalFiles() {
         localFiles.clear();

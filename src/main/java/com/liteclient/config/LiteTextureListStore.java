@@ -34,10 +34,12 @@ public final class LiteTextureListStore {
             if (Files.exists(PATH)) {
                 Store s = GSON.fromJson(Files.readString(PATH), Store.class);
                 if (s != null && s.lists != null) {
+                    s.lists.removeIf(l -> l == null);
                     for (CustomList l : s.lists) {
                         if (l.name == null) l.name = "";
                         if (l.parentCat == null) l.parentCat = "";
                         if (l.items == null) l.items = new ArrayList<>();
+                        else l.items.removeIf(it -> it == null || it.isEmpty());
                     }
                     store = s;
                 }
@@ -50,7 +52,7 @@ public final class LiteTextureListStore {
         catch (Throwable ignored) {}
     }
 
-    public static synchronized List<CustomList> all() { ensure(); return store.lists; }
+    public static synchronized List<CustomList> all() { ensure(); return new ArrayList<>(store.lists); }
 
     public static synchronized List<CustomList> topLevel() {
         ensure(); List<CustomList> out = new ArrayList<>();
@@ -68,7 +70,7 @@ public final class LiteTextureListStore {
         ensure();
         String n = rawName == null ? "" : rawName.trim();
         String p = parentCat == null ? "" : parentCat.trim();
-        if (n.isEmpty()) return false;
+        if (n.isEmpty() || (!p.isEmpty() && p.equalsIgnoreCase(n))) return false;
         for (CustomList l : store.lists) if (l.name.equalsIgnoreCase(n) && l.parentCat.equalsIgnoreCase(p)) return false;
         store.lists.add(new CustomList(n, p));
         save();
@@ -78,8 +80,22 @@ public final class LiteTextureListStore {
     public static synchronized void delete(CustomList target) {
         ensure();
         if (target == null) return;
-        String tName = target.name;
-        store.lists.removeIf(l -> l == target || (!l.parentCat.isEmpty() && l.parentCat.equalsIgnoreCase(tName)));
+        java.util.Set<CustomList> toRemove = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        java.util.ArrayDeque<CustomList> q = new java.util.ArrayDeque<>();
+        toRemove.add(target); q.add(target);
+        while (!q.isEmpty()) {
+            CustomList cur = q.poll();
+            for (CustomList l : store.lists) {
+                if (!toRemove.contains(l) && !l.parentCat.isEmpty() && l.parentCat.equalsIgnoreCase(cur.name)) {
+                    boolean dupSibling = false;
+                    for (CustomList other : store.lists) {
+                        if (!toRemove.contains(other) && other.name.equalsIgnoreCase(cur.name)) { dupSibling = true; break; }
+                    }
+                    if (!dupSibling) { toRemove.add(l); q.add(l); }
+                }
+            }
+        }
+        store.lists.removeIf(toRemove::contains);
         save();
     }
 

@@ -30,7 +30,17 @@
     "EditBoxMixin",
     "SharedZipFileAccessAccessor",
     "FilePackResourcesMixin",
-    "PlayerTabOverlayMixin"
+    "PlayerTabOverlayMixin",
+    "ParticleEngineMixin",
+    "QuadParticleRenderStateMixin",
+    "GameRendererMixin",
+    "GuiGraphicsExtractorMixin",
+    "AbstractContainerScreenMixin",
+    "ScreenGlassBackdropMixin",
+    "ClientCommonPacketListenerAccessor",
+    "ConnectionMixin",
+    "InventoryMixin",
+    "MinecraftCombatMixin"
   ],
   "injectors": {
     "defaultRequire": 1
