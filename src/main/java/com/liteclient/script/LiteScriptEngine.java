@@ -417,8 +417,11 @@ public final class LiteScriptEngine {
     }
 
     public static synchronized ScriptEntry createNew(String rawName, String code) {
-        String clean = rawName.replaceAll("[^a-zA-Z0-9_-]", "").trim();
-        if (clean.isEmpty()) clean = "Script" + (SCRIPTS.size() + 1);
+        String base = rawName.replaceAll("[^a-zA-Z0-9_-]", "").trim();
+        if (base.isEmpty()) base = "Script";
+        String clean = base;
+        int n = 2;
+        while (Files.exists(DIR.resolve(clean + ".lite")) || Files.exists(DIR.resolve(clean + ".lite.off"))) clean = base + (n++);
         ScriptEntry se = new ScriptEntry(clean, true, code);
         compile(se);
         try { Files.createDirectories(DIR); Files.writeString(DIR.resolve(clean + ".lite"), code); } catch (Throwable ignored) {}

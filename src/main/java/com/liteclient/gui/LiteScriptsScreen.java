@@ -276,6 +276,11 @@ public class LiteScriptsScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double sx, double sy) {
+        if (!this.showDocs && mx < this.edX) {
+            int maxL = Math.max(0, LiteScriptEngine.list().size() * STEP - (this.bodyH - 64));
+            this.listScroll = Math.max(0, Math.min(maxL, this.listScroll + (sy > 0 ? -20 : 20)));
+            return true;
+        }
         if (!this.showDocs && mx >= this.edX) {
             int vis = Math.max(1, (this.edH - 12) / LINE_H);
             this.scrollLine = Math.max(0, Math.min(Math.max(0, this.lines.size() - vis), this.scrollLine + (sy > 0 ? -2 : 2)));

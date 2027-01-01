@@ -50,9 +50,15 @@ public class LiteConfig {
     public boolean globalPolyUi = true;
     public float lowFireOffset = 0.0f;
     public float lowShieldOffset = 0.0f;
+    public boolean vmEnabled = true;
+    public boolean vmSync = false;
+    public float vmMainX = 0f, vmMainY = 0f, vmMainZ = 0f, vmMainScale = 1f, vmMainRotX = 0f, vmMainRotY = 0f, vmMainRotZ = 0f;
+    public float vmOffX = 0f, vmOffY = 0f, vmOffZ = 0f, vmOffScale = 1f, vmOffRotX = 0f, vmOffRotY = 0f, vmOffRotZ = 0f;
     public int chatHistoryLimit = 1000;
     public boolean chatPolyStyle = true;
     public boolean compactChat = true;
+    public boolean chatTimestamps = true;
+    public boolean tabNumericPing = true;
     public int photoResMode = 2; // 0=Native, 1=2K, 2=4K, 3=8K
     public boolean photoFxEnabled = true;
     public boolean photoHideHud = true;

@@ -29,7 +29,8 @@
     "CheckboxMixin",
     "EditBoxMixin",
     "SharedZipFileAccessAccessor",
-    "FilePackResourcesMixin"
+    "FilePackResourcesMixin",
+    "PlayerTabOverlayMixin"
   ],
   "injectors": {
     "defaultRequire": 1

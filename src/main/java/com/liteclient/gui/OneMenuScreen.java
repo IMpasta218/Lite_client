@@ -50,6 +50,8 @@ public class OneMenuScreen extends Screen {
     private int fireY, shieldY, ovSlH = 28;
     private EditBox activeSearchBox, qpBox, msBox, bind1Box, bind2Box, profileBox;
 
+    private final PolyUI.Btn btnHandPose = new PolyUI.Btn("Hand Pose", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnTextures = new PolyUI.Btn("Textures", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnScripts = new PolyUI.Btn("Scripts", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnEditHud = new PolyUI.Btn("Edit HUD", PolyUI.Btn.PRIMARY);
     private final PolyUI.Btn btnClose = new PolyUI.Btn("Close", PolyUI.Btn.DANGER_STYLE);
@@ -92,7 +94,9 @@ public class OneMenuScreen extends Screen {
 
         setRect(this.btnClose, this.boxX + this.boxW - 60, this.boxY + 8, 50, 22);
         setRect(this.btnEditHud, this.boxX + this.boxW - 134, this.boxY + 8, 68, 22);
-        setRect(this.btnScripts, this.btnEditHud.x - 62, this.boxY + 8, 56, 22);
+        setRect(this.btnScripts, this.btnEditHud.x - 60, this.boxY + 8, 54, 22);
+        setRect(this.btnTextures, this.btnScripts.x - 60, this.boxY + 8, 54, 22);
+        setRect(this.btnHandPose, this.btnTextures.x - 66, this.boxY + 8, 60, 22);
         for (int i = 0; i < 7; i++) this.tabY[i] = this.boxY + HEADER_H + 12 + i * 28;
 
         this.activeSearchBox = null; this.qpBox = null; this.msBox = null;
@@ -176,6 +180,8 @@ public class OneMenuScreen extends Screen {
 
         this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 30, half, 22, "Compact Chat", PolyUI.GREEN, () -> cfg.compactChat, () -> { cfg.compactChat = !cfg.compactChat; LiteConfig.save(); }));
         setRect(this.btnClearChat, this.cx + half + 8, this.b1Y + 30, this.cw - half - 8, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 57, half, 22, "Tab Ping (ms)", PolyUI.GREEN, () -> cfg.tabNumericPing, () -> { cfg.tabNumericPing = !cfg.tabNumericPing; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, this.b1Y + 57, this.cw - half - 8, 22, "Chat Timestamps", PolyUI.SKY, () -> cfg.chatTimestamps, () -> { cfg.chatTimestamps = !cfg.chatTimestamps; LiteConfig.save(); }));
     }
 
     private void initProfilesTab() {
@@ -362,8 +368,8 @@ public class OneMenuScreen extends Screen {
         String brand = "LITECLIENT";
         g.text(this.font, brand, this.boxX + 24, this.boxY + 15, PolyUI.TEXT_PRIMARY, true);
         int pillX = this.boxX + 24 + this.font.width(brand) + 8;
-        if (pillX + 54 < this.btnScripts.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "LiteMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x60));
-        this.btnScripts.draw(g, this.font, mx, my, true, dt); this.btnEditHud.draw(g, this.font, mx, my, true, dt); this.btnClose.draw(g, this.font, mx, my, true, dt);
+        if (pillX + 54 < this.btnHandPose.x - 8) PolyUI.drawPill(g, this.font, pillX, this.boxY + 11, 16, "LiteMenu", PolyUI.ACCENT_HOVER, PolyUI.ACCENT_SOFT, PolyUI.withAlpha(PolyUI.ACCENT, 0x60));
+        this.btnHandPose.draw(g, this.font, mx, my, true, dt); this.btnTextures.draw(g, this.font, mx, my, true, dt); this.btnScripts.draw(g, this.font, mx, my, true, dt); this.btnEditHud.draw(g, this.font, mx, my, true, dt); this.btnClose.draw(g, this.font, mx, my, true, dt);
 
         int tx = this.boxX + 8, tw = this.sidebarW - 16;
         for (int i = 0; i < 7; i++) {
@@ -526,6 +532,8 @@ public class OneMenuScreen extends Screen {
         if (this.profileBox != null && !hit(mx, my, this.pnX, this.pnY, this.pnW, 22)) this.profileBox.setFocused(false);
         if (event.button() != 0) return false;
         if (this.btnClose.hit(mx, my)) { onClose(); return true; }
+        if (this.btnHandPose.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteHandPoseScreen(this)); return true; }
+        if (this.btnTextures.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteTextureEditorScreen(this)); return true; }
         if (this.btnScripts.hit(mx, my)) { this.minecraft.gui.setScreen(new LiteScriptsScreen(this)); return true; }
         if (this.btnEditHud.hit(mx, my)) { this.minecraft.gui.setScreen(new HudEditorScreen(this)); return true; }
         int tx = this.boxX + 8, tw = this.sidebarW - 16;

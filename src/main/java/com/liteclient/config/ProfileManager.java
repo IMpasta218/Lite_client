@@ -92,9 +92,18 @@ public final class ProfileManager {
             cur.globalPolyUi = snap.globalPolyUi;
             cur.lowFireOffset = Math.max(0.0f, Math.min(1.0f, snap.lowFireOffset));
             cur.lowShieldOffset = Math.max(0.0f, Math.min(1.0f, snap.lowShieldOffset));
+            cur.vmEnabled = snap.vmEnabled; cur.vmSync = snap.vmSync;
+            cur.vmMainX = snap.vmMainX; cur.vmMainY = snap.vmMainY; cur.vmMainZ = snap.vmMainZ;
+            cur.vmMainScale = snap.vmMainScale <= 0.1f ? 1.0f : snap.vmMainScale;
+            cur.vmMainRotX = snap.vmMainRotX; cur.vmMainRotY = snap.vmMainRotY; cur.vmMainRotZ = snap.vmMainRotZ;
+            cur.vmOffX = snap.vmOffX; cur.vmOffY = snap.vmOffY; cur.vmOffZ = snap.vmOffZ;
+            cur.vmOffScale = snap.vmOffScale <= 0.1f ? 1.0f : snap.vmOffScale;
+            cur.vmOffRotX = snap.vmOffRotX; cur.vmOffRotY = snap.vmOffRotY; cur.vmOffRotZ = snap.vmOffRotZ;
             cur.chatHistoryLimit = Math.max(100, Math.min(2000, snap.chatHistoryLimit));
             cur.chatPolyStyle = snap.chatPolyStyle;
             cur.compactChat = snap.compactChat;
+            cur.chatTimestamps = snap.chatTimestamps;
+            cur.tabNumericPing = snap.tabNumericPing;
             cur.photoResMode = Math.max(0, Math.min(3, snap.photoResMode));
             cur.photoFxEnabled = snap.photoFxEnabled;
             cur.photoHideHud = snap.photoHideHud;

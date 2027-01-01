@@ -301,6 +301,7 @@ public class LiteTitleScreen extends Screen {
                 cfg.titleStillPano ? "Mode: Still Panorama" : "Mode: 360° Panorama",
                 "Next Sky (" + LitePanoramaManager.getCurrentName() + ")",
                                 "Theme & Colors",
+                "Texture Editor",
                 "LiteMenu (Settings)"
             };
             int ch = items.length * 18 + 8;
@@ -318,13 +319,14 @@ public class LiteTitleScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
         if (this.ctxOpen) {
-            if (event.button() == 0 && hit(mx, my, this.ctxX, this.ctxY, this.ctxW, 4 * 18 + 8)) {
+            if (event.button() == 0 && hit(mx, my, this.ctxX, this.ctxY, this.ctxW, 5 * 18 + 8)) {
                 int idx = (int) ((my - (this.ctxY + 4)) / 18);
                 LiteConfig c = LiteConfig.get();
                 if (idx == 0) { c.titleStillPano = !c.titleStillPano; LiteConfig.save(); }
                 else if (idx == 1) { LitePanoramaManager.cycle(); this.minecraft.reloadResourcePacks(); }
                 else if (idx == 2) { this.minecraft.gui.setScreen(new LiteThemeScreen(this)); }
-                else if (idx == 3) { this.minecraft.gui.setScreen(new OneMenuScreen(this)); }
+                else if (idx == 3) { this.minecraft.gui.setScreen(new LiteTextureEditorScreen(this)); }
+                else if (idx == 4) { this.minecraft.gui.setScreen(new OneMenuScreen(this)); }
                 this.ctxOpen = false; return true;
             }
             this.ctxOpen = false;
@@ -332,7 +334,7 @@ public class LiteTitleScreen extends Screen {
         }
         if (event.button() == 1) {
             this.ctxX = (int) Math.min(this.width - this.ctxW - 6, Math.max(6, mx));
-            this.ctxY = (int) Math.min(this.height - (4 * 18 + 14), Math.max(6, my));
+            this.ctxY = (int) Math.min(this.height - (5 * 18 + 14), Math.max(6, my));
             this.ctxOpen = true; return true;
         }
         if (event.button() == 0 && this.extras.handleClick(this, this.minecraft, mx, my, this.skinCardX, this.skinCardY, this.skinCardW, this.skinCardH)) return true;
