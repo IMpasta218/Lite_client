@@ -65,8 +65,8 @@ public abstract class ChatPlusMixin extends Screen {
         String b2 = LiteConfig.get().chatBind2 == null ? "" : LiteConfig.get().chatBind2.trim();
         this.liteclient$findOpen = false;
         this.liteclient$findW = 30;
-        this.liteclient$b1W = b1.isEmpty() ? 0 : Math.min(54, this.font.width(b1) + 10);
-        this.liteclient$b2W = b2.isEmpty() ? 0 : Math.min(54, this.font.width(b2) + 10);
+        this.liteclient$b1W = 0;
+        this.liteclient$b2W = 0;
 
         int x = this.width - 4;
         this.liteclient$emX = x - this.liteclient$emW; x = this.liteclient$emX - 3;

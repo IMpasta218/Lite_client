@@ -1,6 +1,7 @@
 package com.liteclient.mixin;
 
 import com.liteclient.config.LiteConfig;
+import com.liteclient.config.PackManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
@@ -18,7 +19,8 @@ public class ParticleEngineMixin {
     @Unique
     private static boolean liteclient$shouldHide(ParticleOptions opts, double x, double y, double z) {
         LiteConfig cfg = LiteConfig.get();
-        if (!cfg.opEnabled && !cfg.hidePotionSwirls) return false;
+        boolean noExp = PackManager.isNoExplosionsActive();
+        if (!cfg.opEnabled && !cfg.hidePotionSwirls && !noExp) return false;
         Identifier id = BuiltInRegistries.PARTICLE_TYPE.getKey(opts.getType());
         if (id == null) return false;
         String path = id.getPath();
@@ -30,6 +32,7 @@ public class ParticleEngineMixin {
                 if (dx * dx + dy * dy + dz * dz < 3.4) return true;
             }
         }
+        if (noExp && (path.equals("explosion") || path.equals("explosion_emitter") || path.equals("flash"))) return true;
         if (!cfg.opEnabled) return false;
         if (cfg.opHideBlockBreak && (path.equals("block") || path.equals("block_crumble") || path.equals("block_marker") || path.equals("dust_pillar"))) return true;
         if (cfg.opHideExplosions && (path.equals("explosion") || path.equals("explosion_emitter"))) return true;

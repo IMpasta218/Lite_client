@@ -43,13 +43,15 @@ public class LiteClientMod implements ClientModInitializer {
     @SuppressWarnings("deprecation")
     @Override
     public void onInitializeClient() {
+        long _liteT0 = System.nanoTime();
         LiteConfig.load();
         com.liteclient.gui.PolyUI.applyTheme(LiteConfig.get().themeAccent, LiteConfig.get().themeBg, LiteConfig.get().themeBackdropGlow);
         AccountManager.load();
-        FriendsManager.load();
-        com.liteclient.config.EmojiManager.load();
-        com.liteclient.script.LiteScriptEngine.loadAll();
-        ModMenuBridge.discover();
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            FriendsManager.load();
+            com.liteclient.config.EmojiManager.load();
+            com.liteclient.script.LiteScriptEngine.loadAll();
+        });
 
         FabricLoader.getInstance().getModContainer(MOD_ID).ifPresent(container -> {
             ResourceManagerHelper.registerBuiltinResourcePack(
@@ -58,6 +60,8 @@ public class LiteClientMod implements ClientModInitializer {
                     Identifier.fromNamespaceAndPath(MOD_ID, "clear_overlays"), container, ResourcePackActivationType.NORMAL);
             ResourceManagerHelper.registerBuiltinResourcePack(
                     Identifier.fromNamespaceAndPath(MOD_ID, "clear_weather"), container, ResourcePackActivationType.NORMAL);
+            ResourceManagerHelper.registerBuiltinResourcePack(
+                    Identifier.fromNamespaceAndPath(MOD_ID, "no_explosions"), container, ResourcePackActivationType.NORMAL);
         });
 
         openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -116,5 +120,6 @@ public class LiteClientMod implements ClientModInitializer {
                 VanillaHudElements.MISC_OVERLAYS, Identifier.fromNamespaceAndPath(MOD_ID, "motion_blur"), com.liteclient.hud.LiteBlurController::renderOverlay);
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.MISC_OVERLAYS, HUD_ID, LiteHudRenderer::extract);
+        System.out.println("[LiteClient] onInitializeClient finished in " + ((System.nanoTime() - _liteT0) / 1_000_000L) + "ms");
     }
 }

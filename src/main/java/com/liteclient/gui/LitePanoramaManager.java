@@ -127,6 +127,7 @@ public final class LitePanoramaManager {
     }
 
     public static TextureContents buildContents() {
+        if (com.liteclient.config.LiteConfig.get().lowSpecMode) return null;
         ensureScanned();
         if (!isCustomActive()) return null;
         PanoEntry e = ENTRIES.get(sessionIndex);
@@ -186,7 +187,15 @@ public final class LitePanoramaManager {
     }
 
     private static TextureContents buildProcedural(int kind) {
-        final int S = 512;
+        Path cache = PANO_DIR.resolve(".cache_v1_pano_" + kind + ".png");
+        try {
+            if (Files.isRegularFile(cache)) {
+                try (InputStream in = Files.newInputStream(cache)) {
+                    return wrap(NativeImage.read(in));
+                }
+            }
+        } catch (Throwable ignored) {}
+        final int S = 256;
         NativeImage out = new NativeImage(S, S * 6, false);
         for (int face = 0; face < 6; face++) {
             int yOff = face * S;
@@ -229,6 +238,7 @@ public final class LitePanoramaManager {
                 }
             }
         }
+        try { Files.createDirectories(PANO_DIR); out.writeToFile(cache); } catch (Throwable ignored) {}
         return wrap(out);
     }
 

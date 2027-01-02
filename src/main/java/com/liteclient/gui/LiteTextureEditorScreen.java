@@ -412,21 +412,54 @@ public class LiteTextureEditorScreen extends Screen {
         return dst;
     }
 
+    private static int normPx(int argb) { return (argb >>> 24) == 0 ? 0 : argb; }
+
+    private static int[] scale2x(int[] src, int S) {
+        int N = S * 2;
+        int[] dst = new int[N * N];
+        for (int y = 0; y < S; y++) {
+            int yU = y > 0 ? y - 1 : y, yD = y < S - 1 ? y + 1 : y;
+            for (int x = 0; x < S; x++) {
+                int xL = x > 0 ? x - 1 : x, xR = x < S - 1 ? x + 1 : x;
+                int p = normPx(src[y * S + x]);
+                int u = normPx(src[yU * S + x]), d = normPx(src[yD * S + x]);
+                int l = normPx(src[y * S + xL]), r = normPx(src[y * S + xR]);
+                int p0 = p, p1 = p, p2 = p, p3 = p;
+                if (u != d && l != r) {
+                    if (l == u) p0 = u;
+                    if (u == r) p1 = r;
+                    if (l == d) p2 = l;
+                    if (d == r) p3 = r;
+                }
+                int dx = x * 2, dy = y * 2;
+                dst[dy * N + dx] = p0; dst[dy * N + dx + 1] = p1;
+                dst[(dy + 1) * N + dx] = p2; dst[(dy + 1) * N + dx + 1] = p3;
+            }
+        }
+        return dst;
+    }
+
+    private static int[] smartUpscale(int[] src, int oldS, int newS) {
+        if (src == null || oldS <= 0 || src.length < oldS * oldS) return new int[newS * newS];
+        if (newS <= oldS) return nearestResample(src, oldS, newS);
+        int[] cur = src.clone();
+        int s = oldS;
+        while (s * 2 <= newS) { cur = scale2x(cur, s); s *= 2; }
+        return s == newS ? cur : nearestResample(cur, s, newS);
+    }
+
     private void cycleCanvasSize() {
         if (this.cleanFrames.size() != this.frames.size()) captureClean();
         int[] sz = LiteTexturePackStore.ALLOWED_SIZES; int idx = 1;
         for (int i = 0; i < sz.length; i++) if (sz[i] == this.canvasSize) { idx = i; break; }
         int next = sz[(idx + 1) % sz.length];
         for (int i = 0; i < this.frames.size(); i++) {
-            int[] rs = null;
-            try { rs = LiteTexturePackStore.resample(this.cleanFrames.get(i), this.cleanSize, next); } catch (Throwable ignored) {}
-            if (rs == null || rs.length != next * next) rs = nearestResample(this.cleanFrames.get(i), this.cleanSize, next);
-            this.frames.set(i, rs);
+            this.frames.set(i, smartUpscale(this.cleanFrames.get(i), this.cleanSize, next));
         }
         this.canvasSize = next; clearHistory(); this.zoom = 1.0f; this.panX = 0.0f; this.panY = 0.0f; this.prevLastFrame = -1;
         if (next < 64 && this.canvasTex != null) releaseTex();
         markFullDirty();
-        this.status = "Canvas: x" + next + (next >= 64 ? " (scroll to zoom!)" : ""); this.statusCol = PolyUI.SKY;
+        this.status = "Canvas: x" + next + (next > this.cleanSize ? " (Scale2x)" : (next >= 64 ? " (scroll to zoom!)" : "")); this.statusCol = PolyUI.SKY;
     }
 
     private void markFullDirty() {
@@ -660,7 +693,7 @@ public class LiteTextureEditorScreen extends Screen {
         if (this.animClock > 100_000.0f) this.animClock %= Math.max(1, nF * ft);
         float fPos = (this.animClock / ft) % Math.max(1, nF);
         int fa = ((int) fPos) % nF, fb = (fa + 1) % nF; float blend = fPos - (int) fPos;
-        if (this.canvasSize >= 64) syncTextures(fa, fb, blend);
+        // Direct RLE g.fill rendering handles x8..x512 instantaneously with zero GPU texture staleness
 
         LiteConfig cfg = LiteConfig.get();
         if (cfg.lowSpecMode) g.fill(0, 0, this.width, this.height, PolyUI.BG_BASE);
@@ -729,14 +762,24 @@ public class LiteTextureEditorScreen extends Screen {
         g.centeredText(this.font, "Live • x" + this.canvasSize, this.rx + this.rightW / 2, this.bodyY + 6, PolyUI.TEXT_MUTED);
         PolyUI.drawCard(g, this.prevX - 2, this.prevY - 2, this.prevS + 4, this.prevS + 4, 6, PolyUI.INPUT_BG, PolyUI.ACCENT, 0, false);
         int S = this.canvasSize;
-        if (S >= 64 && this.gpuTexReady && this.previewId != null) {
-            g.blit(RenderPipelines.GUI_TEXTURED, this.previewId, this.prevX, this.prevY, 0f, 0f, this.prevS, this.prevS, S, S, S, S);
-        } else {
+        {
             int[] pA = this.frames.get(fa), pB = this.frames.get(fb);
+            boolean doLerp = this.interpolate && nF > 1;
             int step = Math.max(1, S / this.prevS);
-            for (int y = 0; y < S; y += step) for (int x = 0; x < S; x += step) {
-                int col = (this.interpolate && nF > 1) ? PolyUI.lerpColor(pA[y * S + x], pB[y * S + x], blend) : pA[y * S + x];
-                if ((col >>> 24) > 0) g.fill(this.prevX + (x * this.prevS) / S, this.prevY + (y * this.prevS) / S, this.prevX + Math.min(S, x + step) * this.prevS / S, this.prevY + Math.min(S, y + step) * this.prevS / S, col);
+            for (int y = 0; y < S; y += step) {
+                int py0 = this.prevY + (y * this.prevS) / S;
+                int py1 = this.prevY + Math.min(S, y + step) * this.prevS / S;
+                if (py1 <= py0) continue;
+                int runX = -1, runCol = 0;
+                for (int x = 0; x < S; x += step) {
+                    int col = doLerp ? PolyUI.lerpColor(pA[y * S + x], pB[y * S + x], blend) : pA[y * S + x];
+                    if ((col >>> 24) == 0) col = 0;
+                    if (col != runCol) {
+                        if (runCol != 0) g.fill(this.prevX + (runX * this.prevS) / S, py0, this.prevX + (x * this.prevS) / S, py1, runCol);
+                        runCol = col; runX = x;
+                    }
+                }
+                if (runCol != 0) g.fill(this.prevX + (runX * this.prevS) / S, py0, this.prevX + this.prevS, py1, runCol);
             }
         }
         this.btnFPrev.enabled = this.frameIdx > 0; this.btnFNext.enabled = this.frameIdx < nF - 1;
@@ -800,89 +843,138 @@ public class LiteTextureEditorScreen extends Screen {
         else if (this.modal == 4) renderListsModal(g, mx, my, dt);
     }
 
+    private int cellCoord(int origin, double texPos, float pan, float effSc) {
+        return origin + Math.round((float) ((texPos - pan) * effSc));
+    }
+
     private void renderCanvas(GuiGraphicsExtractor g, int mx, int my) {
-        int S = this.canvasSize; float vis = S / this.zoom;
+        int S = this.canvasSize;
+        float vis = S / this.zoom;
         clampPan();
         g.enableScissor(this.gridX, this.gridY, this.gridX + this.gridSize, this.gridY + this.gridSize);
         g.fill(this.gridX, this.gridY, this.gridX + this.gridSize, this.gridY + this.gridSize, 0xFF151A26);
-        int xStart = Math.max(0, (int) Math.floor(this.panX)), xEnd = Math.min(S, (int) Math.ceil(this.panX + vis));
-        int yStart = Math.max(0, (int) Math.floor(this.panY)), yEnd = Math.min(S, (int) Math.ceil(this.panY + vis));
-        float pxSc = this.gridSize / vis;
 
+        int xStart = Math.max(0, (int) Math.floor(this.panX));
+        int xEnd = Math.min(S, (int) Math.ceil(this.panX + vis));
+        int yStart = Math.max(0, (int) Math.floor(this.panY));
+        int yEnd = Math.min(S, (int) Math.ceil(this.panY + vis));
+        float effSc = this.gridSize / vis;
+
+        // 1. Checkerboard (exact same rounded cell edges as pixels & gridlines)
         if (vis <= 32.0f) {
             for (int y = yStart; y < yEnd; y++) {
-                int y0 = this.gridY + (int) Math.floor((y - this.panY) * pxSc), y1 = this.gridY + (int) Math.ceil((y + 1 - this.panY) * pxSc);
-                for (int x = xStart; x < xEnd; x++) if (((x + y) & 1) == 0) {
-                    int x0 = this.gridX + (int) Math.floor((x - this.panX) * pxSc), x1 = this.gridX + (int) Math.ceil((x + 1 - this.panX) * pxSc);
-                    g.fill(x0, y0, x1, y1, 0xFF1F2636);
+                int y0 = cellCoord(this.gridY, y, this.panY, effSc);
+                int y1 = cellCoord(this.gridY, y + 1, this.panY, effSc);
+                if (y1 <= y0) continue;
+                for (int x = xStart; x < xEnd; x++) {
+                    if (((x + y) & 1) == 0) {
+                        int x0 = cellCoord(this.gridX, x, this.panX, effSc);
+                        int x1 = cellCoord(this.gridX, x + 1, this.panX, effSc);
+                        if (x1 > x0) g.fill(x0, y0, x1, y1, 0xFF1F2636);
+                    }
                 }
             }
         } else {
             int chk = Math.max(4, this.gridSize / 16);
-            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) if (((x + y) & 1) == 0)
-                g.fill(this.gridX + x * chk, this.gridY + y * chk, this.gridX + (x + 1) * chk, this.gridY + (y + 1) * chk, 0xFF1F2636);
-        }
-
-        float viewU = this.panX, viewV = this.panY, viewVis = vis;
-        if (S >= 64 && vis > 32.0f && this.gpuTexReady && this.canvasId != null) {
-            int rw = Math.max(1, Math.min(S, Math.round(vis)));
-            viewU = Math.max(0.0f, Math.min(S - rw, this.panX));
-            viewV = Math.max(0.0f, Math.min(S - rw, this.panY));
-            viewVis = rw;
-            g.blit(RenderPipelines.GUI_TEXTURED, this.canvasId, this.gridX, this.gridY, viewU, viewV, this.gridSize, this.gridSize, rw, rw, S, S);
-        } else {
-            int[] curPx = this.frames.get(this.frameIdx);
-            int step = Math.max(1, (int) Math.ceil(vis / 64.0f));
-            for (int y = yStart; y < yEnd; y += step) {
-                int y0 = this.gridY + (int) Math.floor((y - this.panY) * pxSc);
-                int y1 = this.gridY + (int) Math.ceil((Math.min(yEnd, y + step) - this.panY) * pxSc);
-                for (int x = xStart; x < xEnd; x += step) {
-                    int p = curPx[y * S + x]; if ((p >>> 24) == 0) continue;
-                    int x0 = this.gridX + (int) Math.floor((x - this.panX) * pxSc);
-                    int x1 = this.gridX + (int) Math.ceil((Math.min(xEnd, x + step) - this.panX) * pxSc);
-                    g.fill(x0, y0, x1, y1, p);
-                }
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) if (((x + y) & 1) == 0) {
+                int x0 = this.gridX + Math.round((x * this.gridSize) / 16.0f);
+                int x1 = this.gridX + Math.round(((x + 1) * this.gridSize) / 16.0f);
+                int y0 = this.gridY + Math.round((y * this.gridSize) / 16.0f);
+                int y1 = this.gridY + Math.round(((y + 1) * this.gridSize) / 16.0f);
+                g.fill(x0, y0, x1, y1, 0xFF1F2636);
             }
         }
 
-        float effSc = this.gridSize / viewVis;
-        if (effSc >= 4.0f) {
-            int gx0 = Math.max(0, (int) Math.floor(viewU)), gx1 = Math.min(S, (int) Math.ceil(viewU + viewVis));
-            int gy0 = Math.max(0, (int) Math.floor(viewV)), gy1 = Math.min(S, (int) Math.ceil(viewV + viewVis));
-            for (int x = gx0; x <= gx1; x++) { int sx = this.gridX + Math.round((x - viewU) * effSc); g.fill(sx, this.gridY, sx + 1, this.gridY + this.gridSize, 0x22FFFFFF); }
-            for (int y = gy0; y <= gy1; y++) { int sy = this.gridY + Math.round((y - viewV) * effSc); g.fill(this.gridX, sy, this.gridX + this.gridSize, sy + 1, 0x22FFFFFF); }
+        // 2. Pixels (horizontal RLE, exact same rounded cell edges)
+        int[] curPx = this.frames.get(this.frameIdx);
+        int step = Math.max(1, (int) Math.ceil(vis / 128.0f));
+        for (int y = yStart; y < yEnd; y += step) {
+            int yNext = Math.min(yEnd, y + step);
+            int y0 = cellCoord(this.gridY, y, this.panY, effSc);
+            int y1 = cellCoord(this.gridY, yNext, this.panY, effSc);
+            if (y1 <= y0) continue;
+            int runX = xStart, runCol = 0;
+            for (int x = xStart; x < xEnd; x += step) {
+                int p = curPx[y * S + x];
+                if ((p >>> 24) == 0) p = 0;
+                if (p != runCol) {
+                    if (runCol != 0) {
+                        int sx0 = cellCoord(this.gridX, runX, this.panX, effSc);
+                        int sx1 = cellCoord(this.gridX, x, this.panX, effSc);
+                        if (sx1 > sx0) g.fill(sx0, y0, sx1, y1, runCol);
+                    }
+                    runCol = p;
+                    runX = x;
+                }
+            }
+            if (runCol != 0) {
+                int sx0 = cellCoord(this.gridX, runX, this.panX, effSc);
+                int sx1 = cellCoord(this.gridX, xEnd, this.panX, effSc);
+                if (sx1 > sx0) g.fill(sx0, y0, sx1, y1, runCol);
+            }
         }
-        if ((this.mirrorMode & 1) != 0) { int lineX = this.gridX + Math.round(((S * 0.5f) - viewU) * effSc); g.fill(lineX, this.gridY, lineX + 1, this.gridY + this.gridSize, 0xAA38BDF8); }
-        if ((this.mirrorMode & 2) != 0) { int lineY = this.gridY + Math.round(((S * 0.5f) - viewV) * effSc); g.fill(this.gridX, lineY, this.gridX + this.gridSize, lineY + 1, 0xAAF472B6); }
 
+        // 3. Gridlines (exact same cell edges, skip outer border)
+        int gridStep = effSc >= 2.5f ? 1 : (effSc >= 1.25f ? 4 : (S >= 512 ? 32 : (S >= 256 ? 16 : 8)));
+        int gCol = effSc >= 4.0f ? 0x24FFFFFF : (effSc >= 2.5f ? 0x16FFFFFF : 0x1CFFFFFF);
+        int gx0 = Math.max(0, (xStart / gridStep) * gridStep);
+        int gy0 = Math.max(0, (yStart / gridStep) * gridStep);
+        for (int x = gx0; x <= xEnd; x += gridStep) {
+            if (x <= 0 || x >= S) continue;
+            int sx = cellCoord(this.gridX, x, this.panX, effSc);
+            g.fill(sx, this.gridY, sx + 1, this.gridY + this.gridSize, gCol);
+        }
+        for (int y = gy0; y <= yEnd; y += gridStep) {
+            if (y <= 0 || y >= S) continue;
+            int sy = cellCoord(this.gridY, y, this.panY, effSc);
+            g.fill(this.gridX, sy, this.gridX + this.gridSize, sy + 1, gCol);
+        }
+
+        // 4. Mirror lines
+        if ((this.mirrorMode & 1) != 0) {
+            int lineX = cellCoord(this.gridX, S * 0.5, this.panX, effSc);
+            g.fill(lineX, this.gridY, lineX + 1, this.gridY + this.gridSize, 0xAA38BDF8);
+        }
+        if ((this.mirrorMode & 2) != 0) {
+            int lineY = cellCoord(this.gridY, S * 0.5, this.panY, effSc);
+            g.fill(this.gridX, lineY, this.gridX + this.gridSize, lineY + 1, 0xAAF472B6);
+        }
+
+        // 5. Line / Rect preview & cursor brush reticle
         if (this.shaping) {
             int pCol = this.shapeErase ? 0xAAEF4444 : PolyUI.withAlpha(this.activeColor, 0xCC);
             if (this.tool == 4) {
                 int steps = Math.max(1, Math.max(Math.abs(this.shapeEndX - this.shapeStartX), Math.abs(this.shapeEndY - this.shapeStartY)));
                 int br = BRUSH_SIZES[this.brushIdx], half = br / 2;
-                for (int i = 0; i <= steps; i++) {
-                    int px = this.shapeStartX + (this.shapeEndX - this.shapeStartX) * i / steps;
-                    int py = this.shapeStartY + (this.shapeEndY - this.shapeStartY) * i / steps;
-                    int x0 = this.gridX + (int) Math.floor((px - half - viewU) * effSc), y0 = this.gridY + (int) Math.floor((py - half - viewV) * effSc);
-                    int x1 = this.gridX + Math.max(x0 + 1 - this.gridX, (int) Math.ceil((px - half + br - viewU) * effSc));
-                    int y1 = this.gridY + Math.max(y0 + 1 - this.gridY, (int) Math.ceil((py - half + br - viewV) * effSc));
-                    g.fill(x0, y0, x1, y1, pCol);
+                for (int k = 0; k <= steps; k++) {
+                    int px = this.shapeStartX + (this.shapeEndX - this.shapeStartX) * k / steps;
+                    int py = this.shapeStartY + (this.shapeEndY - this.shapeStartY) * k / steps;
+                    int sx0 = cellCoord(this.gridX, px - half, this.panX, effSc);
+                    int sy0 = cellCoord(this.gridY, py - half, this.panY, effSc);
+                    int sx1 = Math.max(sx0 + 1, cellCoord(this.gridX, px - half + br, this.panX, effSc));
+                    int sy1 = Math.max(sy0 + 1, cellCoord(this.gridY, py - half + br, this.panY, effSc));
+                    g.fill(sx0, sy0, sx1, sy1, pCol);
                 }
             } else if (this.tool == 5) {
                 int rx0 = Math.min(this.shapeStartX, this.shapeEndX), ry0 = Math.min(this.shapeStartY, this.shapeEndY);
                 int rx1 = Math.max(this.shapeStartX, this.shapeEndX) + 1, ry1 = Math.max(this.shapeStartY, this.shapeEndY) + 1;
-                int sx0 = this.gridX + (int) Math.floor((rx0 - viewU) * effSc), sy0 = this.gridY + (int) Math.floor((ry0 - viewV) * effSc);
-                int sx1 = this.gridX + Math.max(sx0 + 1 - this.gridX, (int) Math.ceil((rx1 - viewU) * effSc));
-                int sy1 = this.gridY + Math.max(sy0 + 1 - this.gridY, (int) Math.ceil((ry1 - viewV) * effSc));
-                if (this.shapeFilled) g.fill(sx0, sy0, sx1, sy1, pCol); else g.outline(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0), pCol);
+                int sx0 = cellCoord(this.gridX, rx0, this.panX, effSc);
+                int sy0 = cellCoord(this.gridY, ry0, this.panY, effSc);
+                int sx1 = Math.max(sx0 + 1, cellCoord(this.gridX, rx1, this.panX, effSc));
+                int sy1 = Math.max(sy0 + 1, cellCoord(this.gridY, ry1, this.panY, effSc));
+                if (this.shapeFilled) g.fill(sx0, sy0, sx1, sy1, pCol);
+                else g.outline(sx0, sy0, sx1 - sx0, sy1 - sy0, pCol);
             }
         } else if (this.modal == 0 && hit(mx, my, this.gridX, this.gridY, this.gridSize, this.gridSize)) {
-            int gx = gxClamp(mx), gy = gyClamp(my), br = (this.tool == 2 || this.tool == 3) ? 1 : BRUSH_SIZES[this.brushIdx], half = br / 2;
-            int sx0 = this.gridX + (int) Math.floor((gx - half - viewU) * effSc), sy0 = this.gridY + (int) Math.floor((gy - half - viewV) * effSc);
-            int sw = Math.max(2, (int) Math.ceil((gx - half + br - viewU) * effSc) - (sx0 - this.gridX));
-            int sh = Math.max(2, (int) Math.ceil((gy - half + br - viewV) * effSc) - (sy0 - this.gridY));
-            g.outline(sx0, sy0, sw, sh, this.tool == 1 ? 0xCCEF4444 : 0xCCFFFFFF);
+            int gx = gxClamp(mx), gy = gyClamp(my);
+            int br = (this.tool == 2 || this.tool == 3) ? 1 : BRUSH_SIZES[this.brushIdx], half = br / 2;
+            int sx0 = cellCoord(this.gridX, gx - half, this.panX, effSc);
+            int sy0 = cellCoord(this.gridY, gy - half, this.panY, effSc);
+            int sx1 = Math.max(sx0 + 2, cellCoord(this.gridX, gx - half + br, this.panX, effSc));
+            int sy1 = Math.max(sy0 + 2, cellCoord(this.gridY, gy - half + br, this.panY, effSc));
+            g.outline(sx0, sy0, sx1 - sx0, sy1 - sy0, this.tool == 1 ? 0xCCEF4444 : 0xCCFFFFFF);
         }
+
         g.disableScissor();
         g.outline(this.gridX - 1, this.gridY - 1, this.gridSize + 2, this.gridSize + 2, PolyUI.BORDER_HOVER);
     }

@@ -9,7 +9,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessageSource;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.util.FormattedCharSequence;
+import org.joml.Matrix3x2f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -23,7 +28,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 
 @Mixin(ChatComponent.class)
 public abstract class ChatComponentMixin implements LiteChatHelper.ChatAccess {
@@ -37,11 +46,26 @@ public abstract class ChatComponentMixin implements LiteChatHelper.ChatAccess {
     @Shadow private int getHeight() { throw new AssertionError(); }
     @Shadow private int getLineHeight() { throw new AssertionError(); }
     @Shadow public int getLinesPerPage() { throw new AssertionError(); }
+    @Shadow public boolean isChatFocused() { throw new AssertionError(); }
 
     @Unique private static final DateTimeFormatter LITE_TS_FMT = DateTimeFormatter.ofPattern("HH:mm");
     @Unique private static int liteclient$lastMinute = -1;
     @Unique private static Component liteclient$cachedTs = null;
+
     @Unique private boolean liteclient$shifted = false;
+    @Unique private boolean liteclient$inDrawRender = false;
+    @Unique private final Map<GuiMessage, Long> liteclient$arrivals = new IdentityHashMap<>();
+    @Unique private final float[] liteclient$lineDx = new float[64];
+    @Unique private final float[] liteclient$lineDy = new float[64];
+    @Unique private final float[] liteclient$lineAlpha = new float[64];
+    @Unique private float liteclient$stackOffset = 0.0f;
+    @Unique private long liteclient$lastAnimNs = 0L;
+    @Unique private int liteclient$animChatBot = 0;
+    @Unique private int liteclient$animLineH = 9;
+    @Unique private int liteclient$animCount = 0;
+    @Unique private float liteclient$curDx = 0.0f, liteclient$curDy = 0.0f;
+    @Unique private final Consumer<Matrix3x2f> liteclient$applyPose = m -> m.translate(this.liteclient$curDx, this.liteclient$curDy);
+    @Unique private final Consumer<Matrix3x2f> liteclient$undoPose = m -> m.translate(-this.liteclient$curDx, -this.liteclient$curDy);
 
     @ModifyConstant(method = {"addMessageToQueue", "addMessageToDisplayQueue"}, constant = @Constant(intValue = 100), require = 0)
     private int liteclient$longerChatHistory(int original) { return Math.max(100, LiteConfig.get().chatHistoryLimit); }
@@ -63,6 +87,7 @@ public abstract class ChatComponentMixin implements LiteChatHelper.ChatAccess {
             at = @At("HEAD")
     )
     private void liteclient$shiftChatHead(GuiGraphicsExtractor g, Font f, int ticks, int mx, int my, ChatComponent.DisplayMode mode, boolean focused, CallbackInfo ci) {
+        this.liteclient$inDrawRender = true;
         if (LiteConfig.get().chatShiftUp) {
             g.pose().pushMatrix();
             g.pose().translate(0.0f, -12.0f);
@@ -75,7 +100,174 @@ public abstract class ChatComponentMixin implements LiteChatHelper.ChatAccess {
             at = @At("RETURN")
     )
     private void liteclient$shiftChatTail(GuiGraphicsExtractor g, Font f, int ticks, int mx, int my, ChatComponent.DisplayMode mode, boolean focused, CallbackInfo ci) {
+        this.liteclient$inDrawRender = false;
         if (this.liteclient$shifted) { this.liteclient$shifted = false; g.pose().popMatrix(); }
+    }
+
+    @Inject(
+            method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V",
+            at = @At("RETURN")
+    )
+    private void liteclient$onMessageAdded(Component msg, MessageSignature sig, GuiMessageSource src, GuiMessageTag tag, CallbackInfo ci) {
+        if (!LiteConfig.get().chatAnimEnabled || this.allMessages.isEmpty()) return;
+        long now = System.nanoTime();
+        GuiMessage newest = this.allMessages.get(0);
+        this.liteclient$arrivals.put(newest, now);
+        if (this.liteclient$arrivals.size() > 36) {
+            Iterator<Map.Entry<GuiMessage, Long>> it = this.liteclient$arrivals.entrySet().iterator();
+            while (it.hasNext() && this.liteclient$arrivals.size() > 24) {
+                if (now - it.next().getValue() > 3_000_000_000L) it.remove();
+            }
+        }
+        if (this.chatScrollbarPos == 0) {
+            int lh = Math.max(9, this.getLineHeight());
+            int count = 0;
+            for (int i = 0; i < this.trimmedMessages.size() && i < 8; i++) {
+                if (this.trimmedMessages.get(i).parent() == newest) count++;
+                else break;
+            }
+            this.liteclient$stackOffset = Math.min(lh * 4.0f, this.liteclient$stackOffset + Math.max(1, count) * lh);
+        }
+    }
+
+    @Unique
+    private void liteclient$prepareLineAnimations(int guiHeight, int ticks) {
+        LiteConfig cfg = LiteConfig.get();
+        this.liteclient$animCount = 0;
+        if (!cfg.chatAnimEnabled || !this.liteclient$inDrawRender) return;
+
+        long now = System.nanoTime();
+        float dt = this.liteclient$lastAnimNs == 0L ? 0.016f : Math.min(0.05f, (now - this.liteclient$lastAnimNs) / 1e9f);
+        this.liteclient$lastAnimNs = now;
+        float speed = Math.max(0.4f, Math.min(2.5f, cfg.chatAnimSpeed));
+
+        this.liteclient$stackOffset *= (float) Math.pow(0.00025, dt * speed);
+        if (this.liteclient$stackOffset < 0.12f) this.liteclient$stackOffset = 0.0f;
+
+        float sc = Math.max(0.1f, (float) this.getScale());
+        this.liteclient$animChatBot = (int) Math.floor((guiHeight - 40.0f) / sc);
+        this.liteclient$animLineH = Math.max(9, this.getLineHeight());
+
+        boolean chatOpen = this.isChatFocused() || LiteChatHelper.peekHeld;
+        int perPage = Math.min(64, Math.min(this.getLinesPerPage(), Math.max(0, this.trimmedMessages.size() - this.chatScrollbarPos)));
+        this.liteclient$animCount = perPage;
+        long inDurNs = (long) (240_000_000.0f / speed);
+        int style = Math.floorMod(cfg.chatAnimStyle, 3);
+
+        for (int i = 0; i < perPage; i++) {
+            GuiMessage.Line line = this.trimmedMessages.get(i + this.chatScrollbarPos);
+            float dx = 0.0f, dy = this.liteclient$stackOffset, a = 1.0f;
+
+            Long arr = this.liteclient$arrivals.get(line.parent());
+            if (arr != null) {
+                long elapsed = now - arr;
+                if (elapsed < inDurNs) {
+                    float t = Math.max(0.0f, Math.min(1.0f, (float) elapsed / inDurNs));
+                    float inv = 1.0f - t;
+                    float ease = 1.0f - inv * inv * inv; // easeOutCubic
+                    a *= ease;
+                    if (style == 0) dx -= (1.0f - ease) * 130.0f;
+                    else if (style == 2) { dx -= (1.0f - ease) * 42.0f; dy += (1.0f - ease) * 9.0f; }
+                } else {
+                    this.liteclient$arrivals.remove(line.parent());
+                }
+            }
+
+            if (!chatOpen) {
+                int ageTicks = ticks - line.addedTime();
+                if (ageTicks >= 180) {
+                    float rem = Math.max(0.0f, Math.min(1.0f, (200.0f - ageTicks) / 20.0f));
+                    float outT = 1.0f - rem;
+                    float outEase = outT * outT; // easeInQuad
+                    a *= rem;
+                    if (style == 0) dx -= outEase * 110.0f;
+                    else if (style == 2) { dx -= outEase * 60.0f; dy -= outEase * 4.0f; }
+                }
+            }
+
+            this.liteclient$lineDx[i] = dx;
+            this.liteclient$lineDy[i] = dy;
+            this.liteclient$lineAlpha[i] = Math.max(0.0f, Math.min(1.0f, a));
+        }
+    }
+
+    @Unique
+    private int liteclient$slotForY(int y) {
+        if (this.liteclient$animCount <= 0 || this.liteclient$animLineH <= 0) return -1;
+        int idx = (this.liteclient$animChatBot - y) / this.liteclient$animLineH;
+        return (idx >= 0 && idx < this.liteclient$animCount) ? idx : -1;
+    }
+
+    @Unique
+    private static int liteclient$scaleArgbAlpha(int argb, float mult) {
+        if (mult >= 0.999f) return argb;
+        int a = Math.round(((argb >>> 24) & 255) * Math.max(0.0f, mult));
+        return (a << 24) | (argb & 0x00FFFFFF);
+    }
+
+    @ModifyVariable(
+            method = "extractRenderState(Lnet/minecraft/client/gui/components/ChatComponent$ChatGraphicsAccess;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V",
+            at = @At("HEAD"), argsOnly = true, ordinal = 0
+    )
+    private ChatComponent.ChatGraphicsAccess liteclient$wrapChatAccess(ChatComponent.ChatGraphicsAccess access, ChatComponent.ChatGraphicsAccess _a, int guiHeight, int ticks, ChatComponent.DisplayMode mode) {
+        liteclient$prepareLineAnimations(guiHeight, ticks);
+        if (this.liteclient$animCount <= 0) return access;
+        return new ChatComponent.ChatGraphicsAccess() {
+            @Override public void updatePose(Consumer<Matrix3x2f> c) { access.updatePose(c); }
+
+            @Override public void fill(int x0, int y0, int x1, int y1, int col) {
+                int s = liteclient$slotForY(y1);
+                if (s < 0) { access.fill(x0, y0, x1, y1, col); return; }
+                float dx = liteclient$lineDx[s], dy = liteclient$lineDy[s];
+                int c = liteclient$scaleArgbAlpha(col, liteclient$lineAlpha[s]);
+                if (Math.abs(dx) > 0.05f || Math.abs(dy) > 0.05f) {
+                    liteclient$curDx = dx; liteclient$curDy = dy;
+                    access.updatePose(liteclient$applyPose);
+                    try { access.fill(x0, y0, x1, y1, c); }
+                    finally { access.updatePose(liteclient$undoPose); }
+                } else { access.fill(x0, y0, x1, y1, c); }
+            }
+
+            @Override public boolean handleMessage(int y, float alpha, FormattedCharSequence text) {
+                int s = liteclient$slotForY(y);
+                if (s < 0) return access.handleMessage(y, alpha, text);
+                float dx = liteclient$lineDx[s], dy = liteclient$lineDy[s], a = alpha * liteclient$lineAlpha[s];
+                if (a <= 0.004f) return false;
+                if (Math.abs(dx) > 0.05f || Math.abs(dy) > 0.05f) {
+                    liteclient$curDx = dx; liteclient$curDy = dy;
+                    access.updatePose(liteclient$applyPose);
+                    try { return access.handleMessage(y, a, text); }
+                    finally { access.updatePose(liteclient$undoPose); }
+                }
+                return access.handleMessage(y, a, text);
+            }
+
+            @Override public void handleTag(int x, int y0, int y1, int w, float alpha, GuiMessageTag tag) {
+                int s = liteclient$slotForY(y1);
+                if (s < 0) { access.handleTag(x, y0, y1, w, alpha, tag); return; }
+                float dx = liteclient$lineDx[s], dy = liteclient$lineDy[s], a = alpha * liteclient$lineAlpha[s];
+                if (a <= 0.004f) return;
+                if (Math.abs(dx) > 0.05f || Math.abs(dy) > 0.05f) {
+                    liteclient$curDx = dx; liteclient$curDy = dy;
+                    access.updatePose(liteclient$applyPose);
+                    try { access.handleTag(x, y0, y1, w, a, tag); }
+                    finally { access.updatePose(liteclient$undoPose); }
+                } else { access.handleTag(x, y0, y1, w, a, tag); }
+            }
+
+            @Override public void handleTagIcon(int x, int yBot, boolean hovered, GuiMessageTag tag, GuiMessageTag.Icon icon) {
+                int s = liteclient$slotForY(yBot);
+                if (s < 0) { access.handleTagIcon(x, yBot, hovered, tag, icon); return; }
+                if (liteclient$lineAlpha[s] <= 0.04f) return;
+                float dx = liteclient$lineDx[s], dy = liteclient$lineDy[s];
+                if (Math.abs(dx) > 0.05f || Math.abs(dy) > 0.05f) {
+                    liteclient$curDx = dx; liteclient$curDy = dy;
+                    access.updatePose(liteclient$applyPose);
+                    try { access.handleTagIcon(x, yBot, hovered, tag, icon); }
+                    finally { access.updatePose(liteclient$undoPose); }
+                } else { access.handleTagIcon(x, yBot, hovered, tag, icon); }
+            }
+        };
     }
 
     @Unique

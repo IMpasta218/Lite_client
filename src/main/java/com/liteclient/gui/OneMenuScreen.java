@@ -32,9 +32,13 @@ public class OneMenuScreen extends Screen {
 
     private static final int HEADER_H = 38, MOD_ROW_H = 32, MOD_GAP = 5, HUD_ROW_H = 24, HUD_GAP = 5, PROF_ROW_H = 30, PROF_GAP = 5;
     private final Screen parent;
-    private Tab currentTab = Tab.MODS;
+    private static volatile List<ModEntry> CACHED_MODS = null;
+    private static volatile boolean modScanRunning = false;
+    private static volatile boolean modCacheDirty = false;
+    private static Tab LAST_TAB = Tab.MODS;
+    private Tab currentTab = LAST_TAB;
     private String modSearch = "", hudSearch = "", profileDraft = "", profileStatus = "";
-    private boolean showLibs = false, modsLoaded = false, packFb, packCo, packCw;
+    private boolean showLibs = false, modsLoaded = false, packFb, packNe, packCo, packCw;
     private int modsPage = 0, hudPage = 0, profPage = 0, dragOverlay = -1;
 
     private final List<ModEntry> allMods = new ArrayList<>();
@@ -46,9 +50,9 @@ public class OneMenuScreen extends Screen {
     private long lastFrameNs = 0L;
     private int boxX, boxY, boxW, boxH, sidebarW, cx, cy, cw, contentBottom;
     private int searchX, searchY, searchW, searchH, qpX, qpY, qpW, qpH, msX, msY, msW, msH;
-    private int b1X, b1Y, b1W, b2X, b2Y, b2W, pnX, pnY, pnW;
+    private int pnX, pnY, pnW;
     private int fireY, shieldY, blurStrY, blurSensY, ovSlH = 28;
-    private EditBox activeSearchBox, qpBox, msBox, bind1Box, bind2Box, profileBox;
+    private EditBox activeSearchBox, qpBox, msBox, profileBox;
 
     private final PolyUI.Btn btnHandPose = new PolyUI.Btn("Hand Pose", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnTextures = new PolyUI.Btn("Textures", PolyUI.Btn.GHOST);
@@ -71,6 +75,8 @@ public class OneMenuScreen extends Screen {
     private final PolyUI.Btn btnChatLimit = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnClearChat = new PolyUI.Btn("Clear Chat Now", PolyUI.Btn.DANGER_STYLE);
     private final PolyUI.Btn btnCompactWin = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnChatAnimStyle = new PolyUI.Btn("", PolyUI.Btn.GHOST);
+    private final PolyUI.Btn btnChatAnimSpeed = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnOpScale = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnOpMult = new PolyUI.Btn("", PolyUI.Btn.GHOST);
     private final PolyUI.Btn btnBlurStyle = new PolyUI.Btn("", PolyUI.Btn.GHOST);
@@ -110,11 +116,16 @@ public class OneMenuScreen extends Screen {
         setRect(this.btnThemeSide, sx, this.boxY + this.boxH - 28, sw, 20);
 
         this.activeSearchBox = null; this.qpBox = null; this.msBox = null;
-        this.bind1Box = null; this.bind2Box = null; this.profileBox = null;
+        this.profileBox = null;
         this.toggleSlots.clear(); this.modBtnSlots.clear(); this.profileSlots.clear();
 
-        if (!this.modsLoaded) reloadModsCache();
-        refreshPackFlags(); filterMods(); filterHuds();
+        if (CACHED_MODS != null && !this.modsLoaded) {
+            this.allMods.clear();
+            this.allMods.addAll(CACHED_MODS);
+            this.modsLoaded = true;
+            filterMods();
+        }
+        if (CACHED_MODS == null || modCacheDirty) startAsyncModScan();
 
         LiteConfig cfg = LiteConfig.get();
         switch (this.currentTab) {
@@ -129,7 +140,7 @@ public class OneMenuScreen extends Screen {
         }
     }
 
-    private void switchTab(Tab next) { if (this.currentTab != next) { this.currentTab = next; this.rebuildWidgets(); } }
+    private void switchTab(Tab next) { if (this.currentTab != next) { this.currentTab = next; LAST_TAB = next; this.rebuildWidgets(); } }
 
     private void initModsTab() {
         int getW = 74, libW = 66;
@@ -143,6 +154,7 @@ public class OneMenuScreen extends Screen {
     }
 
     private void initHudTab(LiteConfig cfg) {
+        filterHuds();
         int third = (this.cw - 12) / 3;
         this.toggleSlots.add(new ToggleSlot(this.cx, this.cy, third, 22, "HUD", PolyUI.SKY, () -> cfg.hudEnabled, () -> { cfg.hudEnabled = !cfg.hudEnabled; LiteConfig.save(); }));
         setRect(this.btnHudAlpha, this.cx + third + 6, this.cy, third, 22);
@@ -155,51 +167,47 @@ public class OneMenuScreen extends Screen {
     }
 
     private void initPacksTab(LiteConfig cfg) {
-        int half = (this.cw - 8) / 2, y = this.cy + 12;
-        this.toggleSlots.add(new ToggleSlot(this.cx, y, this.cw, 22, "Fullbright (Built-in Pack)", PolyUI.AMBER, () -> this.packFb, () -> { PackManager.togglePack("fullbright", false); refreshPackFlags(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx, y + 25, half, 22, "Clear Overlays", PolyUI.SKY, () -> this.packCo, () -> { PackManager.togglePack("clear_overlays", true); refreshPackFlags(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 25, this.cw - half - 8, 22, "Clear Weather", PolyUI.SKY, () -> this.packCw, () -> { PackManager.togglePack("clear_weather", true); refreshPackFlags(); }));
-        int qy = y + 63;
-        this.toggleSlots.add(new ToggleSlot(this.cx, qy, half, 22, "Zoom Key", PolyUI.ACCENT_HOVER, () -> cfg.zoomEnabled, () -> { cfg.zoomEnabled = !cfg.zoomEnabled; LiteConfig.save(); }));
-        setRect(this.btnZoomFov, this.cx + half + 8, qy, this.cw - half - 8, 22);
-        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 25, half, 22, "Hide Potion Swirls", PolyUI.VIOLET, () -> cfg.hidePotionSwirls, () -> { cfg.hidePotionSwirls = !cfg.hidePotionSwirls; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 25, this.cw - half - 8, 22, "Toggle Sprint", PolyUI.GREEN, () -> cfg.toggleSprint, () -> { cfg.toggleSprint = !cfg.toggleSprint; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 50, half, 22, "Compact Durability", PolyUI.ACCENT_HOVER, () -> cfg.compactDurabilityTooltip, () -> { cfg.compactDurabilityTooltip = !cfg.compactDurabilityTooltip; LiteConfig.save(); }));
-        setRect(this.btnGuiTheme, this.cx + half + 8, qy + 50, this.cw - half - 8, 22);
-        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 75, half, 22, "Instant Combat Flush", PolyUI.GREEN, () -> cfg.instantCombatFlush, () -> { cfg.instantCombatFlush = !cfg.instantCombatFlush; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 75, this.cw - half - 8, 22, "No Miss Delay", PolyUI.DANGER, () -> cfg.noMissDelay, () -> { cfg.noMissDelay = !cfg.noMissDelay; LiteConfig.save(); }));
-        int py = qy + 114;
-        this.toggleSlots.add(new ToggleSlot(this.cx, py, half, 21, "Photo FX (Bloom)", PolyUI.AMBER, () -> cfg.photoFxEnabled, () -> { cfg.photoFxEnabled = !cfg.photoFxEnabled; LiteConfig.save(); }));
-        setRect(this.btnPhotoRes, this.cx + half + 8, py, this.cw - half - 8, 21);
-        this.toggleSlots.add(new ToggleSlot(this.cx, py + 24, half, 21, "Hide HUD in Photo", PolyUI.SKY, () -> cfg.photoHideHud, () -> { cfg.photoHideHud = !cfg.photoHideHud; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, py + 24, this.cw - half - 8, 21, "Enhance Vanilla F2", PolyUI.GREEN, () -> cfg.photoHookF2, () -> { cfg.photoHookF2 = !cfg.photoHookF2; LiteConfig.save(); }));
-        setRect(this.btnGallery, this.cx, py + 48, this.cw, 22);
+        refreshPackFlags();
+        int half = (this.cw - 8) / 2, y = this.cy + 11;
+        this.toggleSlots.add(new ToggleSlot(this.cx, y, half, 21, "Fullbright (Instant)", PolyUI.AMBER, () -> this.packFb, () -> { PackManager.togglePack("fullbright", false); refreshPackFlags(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y, this.cw - half - 8, 21, "No Explosions (Instant)", PolyUI.DANGER, () -> this.packNe, () -> { PackManager.togglePack("no_explosions", false); refreshPackFlags(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, y + 24, half, 21, "Clear Overlays", PolyUI.SKY, () -> this.packCo, () -> { PackManager.togglePack("clear_overlays", true); refreshPackFlags(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, y + 24, this.cw - half - 8, 21, "Clear Weather", PolyUI.SKY, () -> this.packCw, () -> { PackManager.togglePack("clear_weather", true); refreshPackFlags(); }));
+        int qy = y + 57;
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy, half, 20, "Zoom Key", PolyUI.ACCENT_HOVER, () -> cfg.zoomEnabled, () -> { cfg.zoomEnabled = !cfg.zoomEnabled; LiteConfig.save(); }));
+        setRect(this.btnZoomFov, this.cx + half + 8, qy, this.cw - half - 8, 20);
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 23, half, 20, "Hide Potion Swirls", PolyUI.VIOLET, () -> cfg.hidePotionSwirls, () -> { cfg.hidePotionSwirls = !cfg.hidePotionSwirls; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 23, this.cw - half - 8, 20, "Toggle Sprint", PolyUI.GREEN, () -> cfg.toggleSprint, () -> { cfg.toggleSprint = !cfg.toggleSprint; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 46, half, 20, "Compact Durability", PolyUI.ACCENT_HOVER, () -> cfg.compactDurabilityTooltip, () -> { cfg.compactDurabilityTooltip = !cfg.compactDurabilityTooltip; LiteConfig.save(); }));
+        setRect(this.btnGuiTheme, this.cx + half + 8, qy + 46, this.cw - half - 8, 20);
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 69, half, 20, "Instant Combat Flush", PolyUI.GREEN, () -> cfg.instantCombatFlush, () -> { cfg.instantCombatFlush = !cfg.instantCombatFlush; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 69, this.cw - half - 8, 20, "No Miss Delay", PolyUI.DANGER, () -> cfg.noMissDelay, () -> { cfg.noMissDelay = !cfg.noMissDelay; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, qy + 92, half, 20, "Crystal Opt (Uncapped)", PolyUI.AMBER, () -> cfg.crystalOptimizer, () -> { cfg.crystalOptimizer = !cfg.crystalOptimizer; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, qy + 92, this.cw - half - 8, 20, "Anchor Opt (Uncapped)", PolyUI.VIOLET, () -> cfg.anchorOptimizer, () -> { cfg.anchorOptimizer = !cfg.anchorOptimizer; LiteConfig.save(); }));
+        int py = qy + 127;
+        this.toggleSlots.add(new ToggleSlot(this.cx, py, half, 20, "Photo FX (Bloom)", PolyUI.AMBER, () -> cfg.photoFxEnabled, () -> { cfg.photoFxEnabled = !cfg.photoFxEnabled; LiteConfig.save(); }));
+        setRect(this.btnPhotoRes, this.cx + half + 8, py, this.cw - half - 8, 20);
+        this.toggleSlots.add(new ToggleSlot(this.cx, py + 23, half, 20, "Hide HUD in Photo", PolyUI.SKY, () -> cfg.photoHideHud, () -> { cfg.photoHideHud = !cfg.photoHideHud; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, py + 23, this.cw - half - 8, 20, "Enhance Vanilla F2", PolyUI.GREEN, () -> cfg.photoHookF2, () -> { cfg.photoHookF2 = !cfg.photoHookF2; LiteConfig.save(); }));
+        setRect(this.btnGallery, this.cx, py + 46, this.cw, 21);
     }
 
     private void initOverlaysTab(LiteConfig cfg) {
-        this.fireY = this.cy + 14; this.shieldY = this.fireY + this.ovSlH + 6;
-        int chatY = this.shieldY + this.ovSlH + 18, half = (this.cw - 8) / 2;
+        this.fireY = this.cy + 12; this.shieldY = this.fireY + this.ovSlH + 6;
+        int chatY = this.shieldY + this.ovSlH + 16, half = (this.cw - 8) / 2;
         this.toggleSlots.add(new ToggleSlot(this.cx, chatY, half, 22, "Poly+ Chat & Emojis", PolyUI.ACCENT_HOVER, () -> cfg.chatPolyStyle, () -> { cfg.chatPolyStyle = !cfg.chatPolyStyle; LiteConfig.save(); }));
         setRect(this.btnChatLimit, this.cx + half + 8, chatY, this.cw - half - 8, 22);
-
-        this.b1X = this.cx; this.b1Y = chatY + 38; this.b1W = half;
-        this.bind1Box = makeInput(this.b1X + 8, this.b1Y + 7, this.b1W - 14, 48, "Quick Chat 1 (e.g. gg)", cfg.chatBind1);
-        this.bind1Box.setResponder(v -> { cfg.chatBind1 = v == null ? "" : v; LiteConfig.save(); });
-        this.addRenderableWidget(this.bind1Box);
-
-        this.b2X = this.cx + half + 8; this.b2Y = this.b1Y; this.b2W = this.cw - half - 8;
-        this.bind2Box = makeInput(this.b2X + 8, this.b2Y + 7, this.b2W - 14, 48, "Quick Chat 2 (e.g. /hub)", cfg.chatBind2);
-        this.bind2Box.setResponder(v -> { cfg.chatBind2 = v == null ? "" : v; LiteConfig.save(); });
-        this.addRenderableWidget(this.bind2Box);
-
-        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 30, half, 22, "Compact Chat", PolyUI.GREEN, () -> cfg.compactChat, () -> { cfg.compactChat = !cfg.compactChat; LiteConfig.save(); }));
-        setRect(this.btnClearChat, this.cx + half + 8, this.b1Y + 30, this.cw - half - 8, 22);
-        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 57, half, 22, "Tab Ping (ms)", PolyUI.GREEN, () -> cfg.tabNumericPing, () -> { cfg.tabNumericPing = !cfg.tabNumericPing; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, this.b1Y + 57, this.cw - half - 8, 22, "Chat Timestamps", PolyUI.SKY, () -> cfg.chatTimestamps, () -> { cfg.chatTimestamps = !cfg.chatTimestamps; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 84, half, 22, "Keep Chat (Persist)", PolyUI.GREEN, () -> cfg.chatPersist, () -> { cfg.chatPersist = !cfg.chatPersist; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, this.b1Y + 84, this.cw - half - 8, 22, "Shift Chat Up", PolyUI.AMBER, () -> cfg.chatShiftUp, () -> { cfg.chatShiftUp = !cfg.chatShiftUp; LiteConfig.save(); }));
-        this.toggleSlots.add(new ToggleSlot(this.cx, this.b1Y + 111, half, 22, "Ctrl/Shift Copy & Del", PolyUI.SKY, () -> cfg.chatCopyDelete, () -> { cfg.chatCopyDelete = !cfg.chatCopyDelete; LiteConfig.save(); }));
-        setRect(this.btnCompactWin, this.cx + half + 8, this.b1Y + 111, this.cw - half - 8, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, chatY + 26, half, 22, "Compact Chat", PolyUI.GREEN, () -> cfg.compactChat, () -> { cfg.compactChat = !cfg.compactChat; LiteConfig.save(); }));
+        setRect(this.btnClearChat, this.cx + half + 8, chatY + 26, this.cw - half - 8, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, chatY + 52, half, 22, "Tab Ping (ms)", PolyUI.GREEN, () -> cfg.tabNumericPing, () -> { cfg.tabNumericPing = !cfg.tabNumericPing; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, chatY + 52, this.cw - half - 8, 22, "Chat Timestamps", PolyUI.SKY, () -> cfg.chatTimestamps, () -> { cfg.chatTimestamps = !cfg.chatTimestamps; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, chatY + 78, half, 22, "Keep Chat (Persist)", PolyUI.GREEN, () -> cfg.chatPersist, () -> { cfg.chatPersist = !cfg.chatPersist; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx + half + 8, chatY + 78, this.cw - half - 8, 22, "Shift Chat Up", PolyUI.AMBER, () -> cfg.chatShiftUp, () -> { cfg.chatShiftUp = !cfg.chatShiftUp; LiteConfig.save(); }));
+        this.toggleSlots.add(new ToggleSlot(this.cx, chatY + 104, half, 22, "Ctrl/Shift Copy & Del", PolyUI.SKY, () -> cfg.chatCopyDelete, () -> { cfg.chatCopyDelete = !cfg.chatCopyDelete; LiteConfig.save(); }));
+        setRect(this.btnCompactWin, this.cx + half + 8, chatY + 104, this.cw - half - 8, 22);
+        this.toggleSlots.add(new ToggleSlot(this.cx, chatY + 130, half, 22, "Chat Animations", PolyUI.VIOLET, () -> cfg.chatAnimEnabled, () -> { cfg.chatAnimEnabled = !cfg.chatAnimEnabled; LiteConfig.save(); }));
+        setRect(this.btnChatAnimStyle, this.cx + half + 8, chatY + 130, this.cw - half - 8, 22);
+        setRect(this.btnChatAnimSpeed, this.cx, chatY + 156, this.cw, 22);
     }
 
     private void initFxTab(LiteConfig cfg) {
@@ -271,28 +279,52 @@ public class OneMenuScreen extends Screen {
         this.packFb = PackManager.isFullbrightActive();
         this.packCo = PackManager.isPackEnabled("clear_overlays");
         this.packCw = PackManager.isPackEnabled("clear_weather");
+        this.packNe = PackManager.isNoExplosionsActive();
     }
 
-    private void reloadModsCache() {
-        this.modsLoaded = true; this.allMods.clear();
-        for (ModContainer c : FabricLoader.getInstance().getAllMods()) {
-            ModMetadata meta = c.getMetadata(); String id = meta.getId();
-            String name = meta.getName() != null && !meta.getName().isEmpty() ? meta.getName() : id;
-            Path jar = ModToggleManager.findActiveJar(id);
-            boolean canTog = !ModToggleManager.isProtected(id) && (jar != null || HotwireBridge.isLiveSwitchable(id));
-            this.allMods.add(new ModEntry(id, name, meta.getVersion().getFriendlyString(),
-                    name.toLowerCase(Locale.ROOT), id.toLowerCase(Locale.ROOT),
-                    String.valueOf(Character.toUpperCase(name.charAt(0))),
-                    ModMenuBridge.hasNativeScreen(id), id.equals("liteclient") ? List.of() : ModConfigFiles.findForMod(id),
-                    true, jar, canTog));
-        }
-        for (ModToggleManager.DisabledMod dm : ModToggleManager.listDisabledMods()) {
-            this.allMods.add(new ModEntry(dm.id(), dm.name(), dm.version(),
-                    dm.name().toLowerCase(Locale.ROOT), dm.id().toLowerCase(Locale.ROOT),
-                    String.valueOf(Character.toUpperCase(dm.name().charAt(0))),
-                    false, List.of(), false, dm.jarPath(), true));
-        }
-        this.allMods.sort(Comparator.comparing((ModEntry m) -> !m.id().equals("liteclient")).thenComparing(m -> !m.hasNative() && m.files().isEmpty()).thenComparing(ModEntry::name, String.CASE_INSENSITIVE_ORDER));
+    private void startAsyncModScan() {
+        if (modScanRunning) return;
+        modScanRunning = true;
+        final net.minecraft.client.Minecraft mc = this.minecraft != null ? this.minecraft : net.minecraft.client.Minecraft.getInstance();
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            List<ModEntry> fresh = new ArrayList<>();
+            try {
+                for (ModContainer c : FabricLoader.getInstance().getAllMods()) {
+                    ModMetadata meta = c.getMetadata(); String id = meta.getId();
+                    String name = meta.getName() != null && !meta.getName().isEmpty() ? meta.getName() : id;
+                    Path jar = ModToggleManager.findActiveJar(id);
+                    boolean canTog = !ModToggleManager.isProtected(id) && (jar != null || HotwireBridge.isLiveSwitchable(id));
+                    fresh.add(new ModEntry(id, name, meta.getVersion().getFriendlyString(),
+                            name.toLowerCase(Locale.ROOT), id.toLowerCase(Locale.ROOT),
+                            String.valueOf(Character.toUpperCase(name.charAt(0))),
+                            ModMenuBridge.hasNativeScreen(id), id.equals("liteclient") ? List.of() : ModConfigFiles.findForMod(id),
+                            true, jar, canTog));
+                }
+                for (ModToggleManager.DisabledMod dm : ModToggleManager.listDisabledMods()) {
+                    fresh.add(new ModEntry(dm.id(), dm.name(), dm.version(),
+                            dm.name().toLowerCase(Locale.ROOT), dm.id().toLowerCase(Locale.ROOT),
+                            String.valueOf(Character.toUpperCase(dm.name().charAt(0))),
+                            false, List.of(), false, dm.jarPath(), true));
+                }
+                fresh.sort(Comparator.comparing((ModEntry m) -> !m.id().equals("liteclient")).thenComparing(m -> !m.hasNative() && m.files().isEmpty()).thenComparing(ModEntry::name, String.CASE_INSENSITIVE_ORDER));
+                CACHED_MODS = fresh;
+                modCacheDirty = false;
+            } catch (Throwable ignored) {
+            } finally {
+                modScanRunning = false;
+            }
+            if (mc != null) {
+                mc.execute(() -> {
+                    if (mc.gui.screen() instanceof OneMenuScreen om && CACHED_MODS != null) {
+                        om.allMods.clear();
+                        om.allMods.addAll(CACHED_MODS);
+                        om.modsLoaded = true;
+                        om.filterMods();
+                        if (om.currentTab == Tab.MODS) om.rebuildModSlots();
+                    }
+                });
+            }
+        });
     }
 
     private static boolean isLibraryId(String id) {
@@ -476,6 +508,9 @@ public class OneMenuScreen extends Screen {
                 PolyUI.roundedFill(g, sx + (on ? 16 : 2), sy + 2, 8, 8, 4, on ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED);
             }
         }
+        if (this.modBtnSlots.isEmpty() && modScanRunning) {
+            g.centeredText(this.font, "Loading mods in background...", this.cx + this.cw / 2, top + 40, PolyUI.TEXT_DIM);
+        }
         String foot = !this.modSwitchStatus.isEmpty() ? this.modSwitchStatus : (this.modsPageText + " (" + this.modCountText + ")");
         renderPager(g, mx, my, dt, foot, Math.max(1, (int) Math.ceil(this.filteredMods.size() / (double) modsPerPage())));
     }
@@ -493,11 +528,11 @@ public class OneMenuScreen extends Screen {
 
     private void renderPacksTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
         g.text(this.font, "Built-in Resource Packs", this.cx, this.cy + 1, PolyUI.AMBER, true);
-        g.text(this.font, "Zoom, PvP & Gameplay Tweaks", this.cx, this.cy + 64, PolyUI.TEXT_MUTED, true);
+        g.text(this.font, "Zoom, PvP & Gameplay Tweaks", this.cx, this.cy + 58, PolyUI.TEXT_MUTED, true);
         for (ToggleSlot t : this.toggleSlots) drawToggle(g, t, mx, my, dt);
         this.btnZoomFov.draw(g, this.font, mx, my, true, dt);
-        g.centeredText(this.font, "Zoom FOV: " + Math.round(cfg.zoomFovMultiplier * 100f) + "%", this.btnZoomFov.x + this.btnZoomFov.w / 2, this.btnZoomFov.y + 7, PolyUI.ACCENT_HOVER);
-        g.text(this.font, "Photo Studio (F9 Key)", this.cx, this.cy + 178, PolyUI.AMBER, true);
+        g.centeredText(this.font, "Zoom FOV: " + Math.round(cfg.zoomFovMultiplier * 100f) + "%", this.btnZoomFov.x + this.btnZoomFov.w / 2, this.btnZoomFov.y + 6, PolyUI.ACCENT_HOVER);
+        g.text(this.font, "Photo Studio (F9 Key)", this.cx, this.cy + 184, PolyUI.AMBER, true);
         this.btnPhotoRes.draw(g, this.font, mx, my, true, dt);
         g.centeredText(this.font, "Res: " + com.liteclient.hud.LitePhotoMode.resName(cfg.photoResMode), this.btnPhotoRes.x + this.btnPhotoRes.w / 2, this.btnPhotoRes.y + 7, PolyUI.SKY);
         this.btnGuiTheme.draw(g, this.font, mx, my, true, dt);
@@ -507,22 +542,24 @@ public class OneMenuScreen extends Screen {
     }
 
     private void renderOverlaysTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
-        g.text(this.font, "First-Person Overlays", this.cx, this.cy + 2, PolyUI.VIOLET, true);
+        g.text(this.font, "First-Person Overlays", this.cx, this.cy + 1, PolyUI.VIOLET, true);
         drawOvSlider(g, this.fireY, "Low Fire Height", cfg.lowFireOffset >= 0.99f ? "Hidden" : Math.round(cfg.lowFireOffset * 100f) + "% lower", cfg.lowFireOffset, PolyUI.AMBER, this.dragOverlay == 0 || hit(mx, my, this.cx, this.fireY, this.cw, this.ovSlH));
         drawOvSlider(g, this.shieldY, "Low Shield Height", Math.round(cfg.lowShieldOffset * 100f) + "% lower", cfg.lowShieldOffset, PolyUI.SKY, this.dragOverlay == 1 || hit(mx, my, this.cx, this.shieldY, this.cw, this.ovSlH));
 
-        g.text(this.font, "Chat+ & Keybinds (Hold F3 + Clear Chat key)", this.cx, this.shieldY + this.ovSlH + 6, PolyUI.TEXT_MUTED, true);
+        g.text(this.font, "Chat+ & Keybinds (Hold F3 + Clear Chat key)", this.cx, this.shieldY + this.ovSlH + 4, PolyUI.TEXT_MUTED, true);
         for (ToggleSlot t : this.toggleSlots) drawToggle(g, t, mx, my, dt);
         this.btnChatLimit.draw(g, this.font, mx, my, true, dt);
-        g.centeredText(this.font, "History: " + cfg.chatHistoryLimit + " lines", this.btnChatLimit.x + this.btnChatLimit.w / 2, this.btnChatLimit.y + 7, PolyUI.SKY);
+        g.centeredText(this.font, "History: " + cfg.chatHistoryLimit + " lines", this.btnChatLimit.x + this.btnChatLimit.w / 2, this.btnChatLimit.y + 6, PolyUI.SKY);
 
-        g.text(this.font, "Quick Bind 1", this.b1X, this.b1Y - 10, PolyUI.TEXT_DIM, false);
-        PolyUI.drawCard(g, this.b1X, this.b1Y, this.b1W, 22, 6, PolyUI.INPUT_BG, this.bind1Box != null && this.bind1Box.isFocused() ? PolyUI.ACCENT : PolyUI.BORDER, 0, false);
-        g.text(this.font, "Quick Bind 2", this.b2X, this.b2Y - 10, PolyUI.TEXT_DIM, false);
-        PolyUI.drawCard(g, this.b2X, this.b2Y, this.b2W, 22, 6, PolyUI.INPUT_BG, this.bind2Box != null && this.bind2Box.isFocused() ? PolyUI.ACCENT : PolyUI.BORDER, 0, false);
+
         this.btnClearChat.draw(g, this.font, mx, my, true, dt);
         this.btnCompactWin.draw(g, this.font, mx, my, true, dt);
-        g.centeredText(this.font, "Compact Win: " + cfg.compactChatWindow + "L", this.btnCompactWin.x + this.btnCompactWin.w / 2, this.btnCompactWin.y + 7, PolyUI.GREEN);
+        g.centeredText(this.font, "Compact Win: " + cfg.compactChatWindow + "L", this.btnCompactWin.x + this.btnCompactWin.w / 2, this.btnCompactWin.y + 6, PolyUI.GREEN);
+        String[] animNames = {"Slide & Fade", "Smooth Fade", "Pop & Slide"};
+        this.btnChatAnimStyle.draw(g, this.font, mx, my, true, dt);
+        g.centeredText(this.font, "Anim: " + animNames[Math.floorMod(cfg.chatAnimStyle, 3)], this.btnChatAnimStyle.x + this.btnChatAnimStyle.w / 2, this.btnChatAnimStyle.y + 6, PolyUI.VIOLET);
+        this.btnChatAnimSpeed.draw(g, this.font, mx, my, true, dt);
+        g.centeredText(this.font, String.format(Locale.ROOT, "Animation Speed: %.1fx", cfg.chatAnimSpeed), this.btnChatAnimSpeed.x + this.btnChatAnimSpeed.w / 2, this.btnChatAnimSpeed.y + 6, PolyUI.SKY);
     }
 
     private void renderFxTab(GuiGraphicsExtractor g, int mx, int my, float dt, LiteConfig cfg) {
@@ -610,8 +647,7 @@ public class OneMenuScreen extends Screen {
         if (this.activeSearchBox != null && !hit(mx, my, this.searchX, this.searchY, this.searchW, this.searchH)) this.activeSearchBox.setFocused(false);
         if (this.qpBox != null && !hit(mx, my, this.qpX, this.qpY, this.qpW, this.qpH)) this.qpBox.setFocused(false);
         if (this.msBox != null && !hit(mx, my, this.msX, this.msY, this.msW, this.msH)) this.msBox.setFocused(false);
-        if (this.bind1Box != null && !hit(mx, my, this.b1X, this.b1Y, this.b1W, 22)) this.bind1Box.setFocused(false);
-        if (this.bind2Box != null && !hit(mx, my, this.b2X, this.b2Y, this.b2W, 22)) this.bind2Box.setFocused(false);
+
         if (this.profileBox != null && !hit(mx, my, this.pnX, this.pnY, this.pnW, 22)) this.profileBox.setFocused(false);
         if (event.button() != 0) return false;
         if (this.btnClose.hit(mx, my)) { onClose(); return true; }
@@ -641,6 +677,7 @@ public class OneMenuScreen extends Screen {
                         this.modSwitchStatus = "Switching " + m.name() + "...";
                         HotwireBridge.toggleLive(m.id(), nextOn, msg -> { if (this.minecraft != null) this.minecraft.execute(() -> this.modSwitchStatus = msg); });
                     } else if (ModToggleManager.setStagedEnabled(m.id(), m.jarPath(), nextOn)) {
+                        modCacheDirty = true;
                         this.modSwitchStatus = m.name() + (nextOn ? " enabled (Restart)" : " disabled (Restart)");
                     }
                     return true;
@@ -668,6 +705,8 @@ public class OneMenuScreen extends Screen {
             if (this.btnChatLimit.hit(mx, my)) { cfg.chatHistoryLimit = cfg.chatHistoryLimit >= 2000 ? 100 : (cfg.chatHistoryLimit >= 1000 ? 2000 : (cfg.chatHistoryLimit >= 500 ? 1000 : 500)); LiteConfig.save(); return true; }
             if (this.btnClearChat.hit(mx, my)) { if (this.minecraft != null) { com.liteclient.hud.LiteChatHelper.allowNextClear = true; this.minecraft.gui.hud.getChat().clearMessages(false); } return true; }
             if (this.btnCompactWin.hit(mx, my)) { cfg.compactChatWindow = cfg.compactChatWindow >= 24 ? 6 : (cfg.compactChatWindow >= 12 ? 24 : 12); LiteConfig.save(); return true; }
+            if (this.btnChatAnimStyle.hit(mx, my)) { cfg.chatAnimStyle = (cfg.chatAnimStyle + 1) % 3; LiteConfig.save(); return true; }
+            if (this.btnChatAnimSpeed.hit(mx, my)) { cfg.chatAnimSpeed = cfg.chatAnimSpeed >= 1.9f ? 0.6f : (cfg.chatAnimSpeed >= 1.4f ? 2.0f : (cfg.chatAnimSpeed >= 0.9f ? 1.5f : 1.0f)); LiteConfig.save(); return true; }
         } else if (this.currentTab == Tab.FX) {
             if (this.btnOpScale.hit(mx, my)) { cfg.opScale = cfg.opScale >= 2.4f ? 0.5f : (float) Math.round((cfg.opScale + 0.25f) * 100f) / 100f; LiteConfig.save(); return true; }
             if (this.btnOpMult.hit(mx, my)) { cfg.opMultiplier = cfg.opMultiplier >= 4 ? 1 : cfg.opMultiplier + 1; LiteConfig.save(); return true; }

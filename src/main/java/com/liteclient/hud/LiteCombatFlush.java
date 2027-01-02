@@ -7,6 +7,10 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 
 public final class LiteCombatFlush {
+    public interface McAccess {
+        void liteclient$resetRightClickDelay();
+    }
+
     public interface GameModeAccess {
         void liteclient$syncCarriedItem();
     }

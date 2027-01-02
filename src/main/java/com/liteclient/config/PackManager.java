@@ -8,6 +8,7 @@ import java.util.Locale;
 
 public final class PackManager {
     private static volatile boolean fullbrightActive = false;
+    private static volatile boolean noExplosionsActive = false;
 
     private PackManager() {}
 
@@ -15,17 +16,24 @@ public final class PackManager {
         return LiteConfig.get().fullbright || fullbrightActive;
     }
 
+    public static boolean isNoExplosionsActive() {
+        return LiteConfig.get().opHideExplosions || noExplosionsActive;
+    }
+
     public static void sync(Minecraft mc) {
         boolean cfgFb = LiteConfig.get().fullbright;
         if (mc == null || mc.getResourcePackRepository() == null) {
             fullbrightActive = cfgFb;
+            noExplosionsActive = LiteConfig.get().opHideExplosions;
             return;
         }
         fullbrightActive = cfgFb || isPackEnabled(mc.getResourcePackRepository(), "fullbright");
+        noExplosionsActive = LiteConfig.get().opHideExplosions || isPackEnabled(mc.getResourcePackRepository(), "no_explosions");
     }
 
     public static boolean isPackEnabled(String shortName) {
         if ("fullbright".equals(shortName) && LiteConfig.get().fullbright) return true;
+        if ("no_explosions".equals(shortName) && LiteConfig.get().opHideExplosions) return true;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getResourcePackRepository() == null) return false;
         return isPackEnabled(mc.getResourcePackRepository(), shortName);
@@ -38,10 +46,16 @@ public final class PackManager {
 
     public static void togglePack(String shortName, boolean reloadTextures) {
         boolean isFb = "fullbright".equals(shortName);
+        boolean isNoExp = "no_explosions".equals(shortName);
         if (isFb) {
             LiteConfig cfg = LiteConfig.get();
             cfg.fullbright = !cfg.fullbright;
             fullbrightActive = cfg.fullbright;
+            LiteConfig.save();
+        } else if (isNoExp) {
+            LiteConfig cfg = LiteConfig.get();
+            cfg.opHideExplosions = !cfg.opHideExplosions;
+            noExplosionsActive = cfg.opHideExplosions;
             LiteConfig.save();
         }
 
@@ -57,7 +71,7 @@ public final class PackManager {
         }
 
         List<String> selected = new ArrayList<>(repo.getSelectedIds());
-        boolean enable = isFb ? LiteConfig.get().fullbright : !selected.contains(id);
+        boolean enable = isFb ? LiteConfig.get().fullbright : (isNoExp ? LiteConfig.get().opHideExplosions : !selected.contains(id));
         if (enable) {
             if (!selected.contains(id)) selected.add(id);
         } else {
@@ -66,7 +80,7 @@ public final class PackManager {
 
         repo.setSelected(selected);
         mc.options.updateResourcePacks(repo);
-        if (!isFb && reloadTextures) {
+        if (!isFb && !isNoExp && reloadTextures) {
             mc.reloadResourcePacks();
         }
     }

@@ -19,6 +19,7 @@ public final class HudTracker {
     private static double lastReach = 0.0, currentTps = 20.0;
 
     private static boolean zoomHeld = false, freelookActive = false;
+    private static float activeZoomMult = -1.0f;
     private static float flYaw = 0.0f, flPitch = 0.0f;
     private static float currentZoomMult = 1.0f;
     private static long lastZoomNs = System.nanoTime();
@@ -63,16 +64,37 @@ public final class HudTracker {
         flPitch = Math.max(-90.0f, Math.min(90.0f, flPitch + dpitch));
     }
 
-    public static void setZoomHeld(boolean held) { zoomHeld = held; }
+    public static void setZoomHeld(boolean held) {
+        if (held && !zoomHeld) activeZoomMult = LiteConfig.get().zoomFovMultiplier;
+        else if (!held) activeZoomMult = -1.0f;
+        zoomHeld = held;
+    }
+
+    public static boolean handleZoomScroll(double yOffset) {
+        LiteConfig cfg = LiteConfig.get();
+        if (!cfg.zoomEnabled || !zoomHeld) return false;
+        if (activeZoomMult <= 0.0f) activeZoomMult = cfg.zoomFovMultiplier;
+        if (yOffset != 0.0) {
+            float factor = yOffset > 0.0 ? 0.82f : 1.22f;
+            activeZoomMult = Math.max(0.03f, Math.min(0.85f, activeZoomMult * factor));
+        }
+        return true;
+    }
+
+    public static boolean isZoomHeld() { return zoomHeld; }
+    public static float getCurrentZoomMult() { return currentZoomMult; }
 
     public static float getZoomMultiplier() {
         LiteConfig cfg = LiteConfig.get();
         if (!cfg.zoomEnabled) { currentZoomMult = 1.0f; return 1.0f; }
         long now = System.nanoTime();
-        float dt = Math.min(0.1f, (now - lastZoomNs) * 1e-9f);
+        float dt = lastZoomNs == 0L ? 0.016f : Math.min(0.05f, Math.max(0.0005f, (now - lastZoomNs) * 1e-9f));
         lastZoomNs = now;
-        float target = zoomHeld ? cfg.zoomFovMultiplier : 1.0f;
-        currentZoomMult += (target - currentZoomMult) * Math.min(1.0f, dt * 14.0f);
+        float zoomTgt = activeZoomMult > 0.0f ? activeZoomMult : cfg.zoomFovMultiplier;
+        float target = zoomHeld ? zoomTgt : 1.0f;
+        float k = 1.0f - (float) Math.exp(-dt * 16.0);
+        currentZoomMult += (target - currentZoomMult) * k;
+        if (!zoomHeld && Math.abs(currentZoomMult - 1.0f) < 0.002f) currentZoomMult = 1.0f;
         return currentZoomMult;
     }
 

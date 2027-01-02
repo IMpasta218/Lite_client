@@ -64,8 +64,8 @@ public class LiteConfig {
     public boolean photoHideHud = true;
     public boolean photoHookF2 = false;
     public int compactChatWindow = 12;
-    public String chatBind1 = "gg";
-    public String chatBind2 = "/hub";
+    public String chatBind1 = "";
+    public String chatBind2 = "";
     public String activeProfile = "Default";
     public boolean titleShowSkin = true;
     public boolean titleShowQuickplay = true;
@@ -94,6 +94,9 @@ public class LiteConfig {
     public boolean chatPersist = false;
     public boolean chatShiftUp = false;
     public boolean chatCopyDelete = true;
+    public boolean chatAnimEnabled = true;
+    public int chatAnimStyle = 0; // 0=Slide & Fade, 1=Smooth Fade, 2=Pop & Slide
+    public float chatAnimSpeed = 1.0f;
     // Lightweight PolyBlur
     public boolean blurEnabled = false;
     public float blurStrength = 0.35f;
@@ -104,6 +107,8 @@ public class LiteConfig {
     public int guiThemeMode = 0; // 0=Vanilla, 1=Dark, 2=Light, 3=Glass Dark, 4=Glass Light
     public boolean instantCombatFlush = true;
     public boolean noMissDelay = false;
+    public boolean crystalOptimizer = false;
+    public boolean anchorOptimizer = false;
     public Map<String, HudWidgetConfig> hudWidgets = new LinkedHashMap<>();
     public Map<String, String> serverProfiles = new LinkedHashMap<>();
 

@@ -40,7 +40,17 @@ public class AccountManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path ACCOUNTS_PATH = FabricLoader.getInstance().getConfigDir().resolve("liteclient-accounts.json");
     private static final List<SavedAccount> ACCOUNTS = new CopyOnWriteArrayList<>();
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private static volatile HttpClient HTTP = null;
+    private static HttpClient http() {
+        HttpClient c = HTTP;
+        if (c == null) {
+            synchronized (AccountManager.class) {
+                c = HTTP;
+                if (c == null) HTTP = c = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+            }
+        }
+        return c;
+    }
     private static volatile AccountType currentType = null;
 
     public static List<SavedAccount> getAccounts() { return ACCOUNTS; }
@@ -101,7 +111,7 @@ public class AccountManager {
                     try {
                         HttpRequest pr = HttpRequest.newBuilder().uri(URI.create("https://authserver.ely.by/api/users/profiles/minecraft/" + enc(cleanLogin)))
                                 .timeout(Duration.ofSeconds(8)).GET().build();
-                        HttpResponse<String> resp = HTTP.send(pr, HttpResponse.BodyHandlers.ofString());
+                        HttpResponse<String> resp = http().send(pr, HttpResponse.BodyHandlers.ofString());
                         if (resp.statusCode() == 200 && resp.body() != null && !resp.body().isBlank()) {
                             JsonObject pj = JsonParser.parseString(resp.body()).getAsJsonObject();
                             if (pj.has("id") && pj.has("name")) { uuid = parseUuid(pj.get("id").getAsString()); name = pj.get("name").getAsString(); }
@@ -178,7 +188,7 @@ public class AccountManager {
                 JsonObject mr = new JsonObject(); mr.addProperty("identityToken", "XBL3.0 x=" + uhs + ";" + xsts.get("Token").getAsString());
                 String mcTok = postJson("https://api.minecraftservices.com/authentication/login_with_xbox", mr).get("access_token").getAsString();
 
-                HttpResponse<String> pr = HTTP.send(HttpRequest.newBuilder().uri(URI.create("https://api.minecraftservices.com/minecraft/profile"))
+                HttpResponse<String> pr = http().send(HttpRequest.newBuilder().uri(URI.create("https://api.minecraftservices.com/minecraft/profile"))
                         .header("Authorization", "Bearer " + mcTok).GET().build(), HttpResponse.BodyHandlers.ofString());
                 JsonObject pj = JsonParser.parseString(pr.body()).getAsJsonObject();
                 if (!pj.has("id") || !pj.has("name")) throw new IllegalStateException("No Minecraft Java license on this account.");
@@ -199,10 +209,10 @@ public class AccountManager {
         return raw.contains("-") ? UUID.fromString(raw) : UUID.fromString(raw.replaceFirst("(\\p{XDigit}{8})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}+)", "$1-$2-$3-$4-$5"));
     }
     private static JsonObject postForm(String url, String body) throws IOException, InterruptedException {
-        return JsonParser.parseString(HTTP.send(HttpRequest.newBuilder().uri(URI.create(url)).header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString()).body()).getAsJsonObject();
+        return JsonParser.parseString(http().send(HttpRequest.newBuilder().uri(URI.create(url)).header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString()).body()).getAsJsonObject();
     }
     private static JsonObject postJson(String url, JsonObject body) throws IOException, InterruptedException {
-        return JsonParser.parseString(HTTP.send(HttpRequest.newBuilder().uri(URI.create(url)).header("Content-Type", "application/json").header("Accept", "application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString()).body()).getAsJsonObject();
+        return JsonParser.parseString(http().send(HttpRequest.newBuilder().uri(URI.create(url)).header("Content-Type", "application/json").header("Accept", "application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString()).body()).getAsJsonObject();
     }
     private static String enc(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8); }
 }

@@ -1,0 +1,1210 @@
+]633;E;for f in src/main/java/com/liteclient/hud/LiteHudRenderer.java src/main/java/com/liteclient/hud/LiteMediaController.java src/main/java/com/liteclient/mixin/SubfolderPacksMixin.java;11bd8b6d-812d-455f-b2c3-e591b0c33989]633;C===== src/main/java/com/liteclient/hud/LiteHudRenderer.java =====
+     1	package com.liteclient.hud;
+     2	
+     3	import com.liteclient.auth.AccountManager;
+     4	import com.liteclient.config.LiteConfig;
+     5	import com.liteclient.gui.PolyUI;
+     6	import net.minecraft.client.DeltaTracker;
+     7	import net.minecraft.client.Minecraft;
+     8	import net.minecraft.client.gui.GuiGraphicsExtractor;
+     9	import net.minecraft.client.multiplayer.PlayerInfo;
+    10	import net.minecraft.client.multiplayer.ServerData;
+    11	import net.minecraft.core.BlockPos;
+    12	import net.minecraft.core.Holder;
+    13	import net.minecraft.resources.ResourceKey;
+    14	import net.minecraft.world.effect.MobEffectInstance;
+    15	import net.minecraft.world.entity.EquipmentSlot;
+    16	import net.minecraft.world.entity.LivingEntity;
+    17	import net.minecraft.world.entity.player.Inventory;
+    18	import net.minecraft.world.item.Item;
+    19	import net.minecraft.world.item.ItemStack;
+    20	import net.minecraft.world.item.BlockItem;
+    21	import net.minecraft.world.item.Items;
+    22	import net.minecraft.world.level.Level;
+    23	import net.minecraft.world.level.LightLayer;
+    24	import net.minecraft.world.level.biome.Biome;
+    25	import net.minecraft.world.phys.BlockHitResult;
+    26	import net.minecraft.world.phys.EntityHitResult;
+    27	import net.minecraft.world.phys.HitResult;
+    28	import java.time.LocalTime;
+    29	import java.time.format.DateTimeFormatter;
+    30	import java.util.ArrayList;
+    31	import java.util.List;
+    32	import java.util.Locale;
+    33	import java.util.Optional;
+    34	
+    35	public final class LiteHudRenderer {
+    36	    public record HudModuleInfo(String id, String displayName) {}
+    37	    public record BoxBounds(int x, int y, int width, int height) {}
+    38	
+    39	    private static BoxBounds renderArmorSlotUku(GuiGraphicsExtractor g, Minecraft mc, EquipmentSlot slot, ItemStack defaultItem, String slotName, int x, int y, int alpha, boolean preview, boolean hi, float scale) {
+    40	        ItemStack st = mc.player != null ? mc.player.getItemBySlot(slot) : ItemStack.EMPTY;
+    41	        if (st.isEmpty()) {
+    42	            if (!preview) return new BoxBounds(x, y, 0, 0);
+    43	            st = defaultItem;
+    44	        }
+    45	        int cur = st.isDamageableItem() ? Math.max(0, st.getMaxDamage() - st.getDamageValue()) : st.getMaxDamage();
+    46	        int max = st.isDamageableItem() ? st.getMaxDamage() : cur;
+    47	        int deficit = Math.max(0, max - cur);
+    48	        int bottles = deficit > 0 ? Math.max(1, (int) Math.ceil(deficit / 14.4)) : 0;
+    49	        int pct = max > 0 ? (cur * 100) / max : 100;
+    50	        int col = pct > 60 ? PolyUI.GREEN : (pct >= 25 ? PolyUI.AMBER : PolyUI.DANGER);
+    51	
+    52	        String duraTxt = String.valueOf(cur);
+    53	        String mendTxt = deficit == 0 ? "✔" : ("+" + bottles + "b");
+    54	        int w = 24 + mc.font.width(duraTxt) + 5 + mc.font.width(mendTxt) + 12;
+    55	        int h = 22;
+    56	
+    57	        boolean scaled = Math.abs(scale - 1.0f) > 0.01f;
+    58	        if (scaled) {
+    59	            g.pose().pushMatrix();
+    60	            g.pose().translate((float) x, (float) y);
+    61	            g.pose().scale(scale, scale);
+    62	            g.pose().translate((float) -x, (float) -y);
+    63	        }
+    64	
+    65	        if (alpha > 0 || preview) {
+    66	            int a = Math.max(preview ? 150 : 0, Math.min(255, alpha));
+    67	            int bg = PolyUI.withAlpha(PolyUI.BG_BASE, a);
+    68	            int bd = hi ? PolyUI.ACCENT_HOVER : (preview ? PolyUI.withAlpha(PolyUI.ACCENT, 0x99) : PolyUI.withAlpha(col, 0x85));
+    69	            PolyUI.drawCard(g, x, y, w, h, 5, bg, bd, PolyUI.SHEEN, false);
+    70	        }
+    71	
+    72	        g.item(st, x + 3, y + 3);
+    73	        int tx = x + 22;
+    74	        g.text(mc.font, duraTxt, tx, y + 7, PolyUI.TEXT_PRIMARY, true);
+    75	
+    76	        int bx = tx + mc.font.width(duraTxt) + 4;
+    77	        int bCol = deficit == 0 ? PolyUI.GREEN : (pct < 25 ? PolyUI.DANGER : PolyUI.SKY);
+    78	        PolyUI.drawPill(g, mc.font, bx, y + 4, 14, mendTxt, bCol, PolyUI.withAlpha(bCol, 0x22), PolyUI.withAlpha(bCol, 0x70));
+    79	
+    80	        if (scaled) {
+    81	            g.pose().popMatrix();
+    82	        }
+    83	
+    84	        return new BoxBounds(x, y, w, h);
+    85	    }
+    86	
+    87	    private static BoxBounds renderFullArmorUku(GuiGraphicsExtractor g, Minecraft mc, int x, int y, int alpha, boolean preview, boolean hi, float scale) {
+    88	        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+    89	        ItemStack[] defs = {getPreviewHelm(), getPreviewChest(), getPreviewLegs(), getPreviewBoots()};
+    90	        int maxInnerW = 0, rowCount = 0;
+    91	        for (int i = 0; i < 4; i++) {
+    92	            ItemStack st = mc.player != null ? mc.player.getItemBySlot(slots[i]) : ItemStack.EMPTY;
+    93	            if (st.isEmpty()) {
+    94	                if (!preview) continue;
+    95	                st = defs[i];
+    96	            }
+    97	            rowCount++;
+    98	            int cur = st.isDamageableItem() ? Math.max(0, st.getMaxDamage() - st.getDamageValue()) : st.getMaxDamage();
+    99	            int max = st.isDamageableItem() ? st.getMaxDamage() : cur;
+   100	            int deficit = Math.max(0, max - cur);
+   101	            int bottles = deficit > 0 ? Math.max(1, (int) Math.ceil(deficit / 14.4)) : 0;
+   102	            String duraTxt = String.valueOf(cur);
+   103	            String mendTxt = deficit == 0 ? "✔" : ("+" + bottles + "b");
+   104	            int rowW = 24 + mc.font.width(duraTxt) + 5 + mc.font.width(mendTxt) + 8;
+   105	            maxInnerW = Math.max(maxInnerW, rowW);
+   106	        }
+   107	        if (rowCount == 0) return new BoxBounds(x, y, 0, 0);
+   108	
+   109	        int w = maxInnerW + 8;
+   110	        int h = rowCount * 20 + 4;
+   111	
+   112	        boolean scaled = Math.abs(scale - 1.0f) > 0.01f;
+   113	        if (scaled) {
+   114	            g.pose().pushMatrix();
+   115	            g.pose().translate((float) x, (float) y);
+   116	            g.pose().scale(scale, scale);
+   117	            g.pose().translate((float) -x, (float) -y);
+   118	        }
+   119	
+   120	        if (alpha > 0 || preview) {
+   121	            int a = Math.max(preview ? 150 : 0, Math.min(255, alpha));
+   122	            int bg = PolyUI.withAlpha(PolyUI.BG_BASE, a);
+   123	            int bd = hi ? PolyUI.ACCENT_HOVER : (preview ? PolyUI.withAlpha(PolyUI.ACCENT, 0x99) : PolyUI.withAlpha(PolyUI.BORDER_HOVER, Math.min(220, a + 45)));
+   124	            PolyUI.drawCard(g, x, y, w, h, 6, bg, bd, PolyUI.SHEEN, false);
+   125	        }
+   126	
+   127	        int ry = y + 3;
+   128	        for (int i = 0; i < 4; i++) {
+   129	            ItemStack st = mc.player != null ? mc.player.getItemBySlot(slots[i]) : ItemStack.EMPTY;
+   130	            if (st.isEmpty()) {
+   131	                if (!preview) continue;
+   132	                st = defs[i];
+   133	            }
+   134	            int cur = st.isDamageableItem() ? Math.max(0, st.getMaxDamage() - st.getDamageValue()) : st.getMaxDamage();
+   135	            int max = st.isDamageableItem() ? st.getMaxDamage() : cur;
+   136	            int deficit = Math.max(0, max - cur);
+   137	            int bottles = deficit > 0 ? Math.max(1, (int) Math.ceil(deficit / 14.4)) : 0;
+   138	            int pct = max > 0 ? (cur * 100) / max : 100;
+   139	
+   140	            g.item(st, x + 4, ry);
+   141	            String duraTxt = String.valueOf(cur);
+   142	            g.text(mc.font, duraTxt, x + 23, ry + 4, PolyUI.TEXT_PRIMARY, true);
+   143	
+   144	            String mendTxt = deficit == 0 ? "✔" : ("+" + bottles + "b");
+   145	            int bCol = deficit == 0 ? PolyUI.GREEN : (pct < 25 ? PolyUI.DANGER : PolyUI.SKY);
+   146	            int bx = x + w - mc.font.width(mendTxt) - 12;
+   147	            PolyUI.drawPill(g, mc.font, bx, ry + 1, 14, mendTxt, bCol, PolyUI.withAlpha(bCol, 0x22), PolyUI.withAlpha(bCol, 0x70));
+   148	            ry += 20;
+   149	        }
+   150	
+   151	        if (scaled) {
+   152	            g.pose().popMatrix();
+   153	        }
+   154	        return new BoxBounds(x, y, w, h);
+   155	    }
+   156	
+   157	    public static final List<HudModuleInfo> MODULES = List.of(
+   158	            new HudModuleInfo("fps", "FPS"), new HudModuleInfo("memory", "RAM Usage"),
+   159	            new HudModuleInfo("ping", "Ping"), new HudModuleInfo("tps", "Server TPS"),
+   160	            new HudModuleInfo("cps", "CPS (LMB | RMB)"), new HudModuleInfo("combo", "Combo Counter"),
+   161	            new HudModuleInfo("reach", "Attack Reach"), new HudModuleInfo("coords", "Coordinates"),
+   162	            new HudModuleInfo("direction", "Direction"), new HudModuleInfo("biome", "Biome"),
+   163	            new HudModuleInfo("speed", "Movement Speed"), new HudModuleInfo("gamemode", "Game Mode"),
+   164	            new HudModuleInfo("serverIp", "Server IP"), new HudModuleInfo("day", "World Day"),
+   165	            new HudModuleInfo("gameTime", "In-Game Clock"), new HudModuleInfo("irlTime", "IRL Clock"),
+   166	            new HudModuleInfo("playtime", "Session Playtime"), new HudModuleInfo("lightLevel", "Light Level"),
+   167	            new HudModuleInfo("sprintStatus", "Sprint/Sneak Status"), new HudModuleInfo("vitals", "Vitals (HP/Arm/Air)"),
+   168	            new HudModuleInfo("saturation", "Food & Saturation"), new HudModuleInfo("lookingAt", "Looking At Target"),
+   169	            new HudModuleInfo("heldItem", "Held Item Durability"), new HudModuleInfo("armor", "Armor Status"),
+   170	            new HudModuleInfo("potions", "Potion Effects"), new HudModuleInfo("resources", "Bedwars/Resources"),
+   171	            new HudModuleInfo("keystrokes", "Keystrokes"), new HudModuleInfo("account", "Account Tag"),
+   172	            new HudModuleInfo("totems", "Totem Counter"), new HudModuleInfo("arrows", "Arrow Counter"),
+   173	            new HudModuleInfo("pearls", "Ender Pearls"), new HudModuleInfo("gapples", "Gapples Counter"),
+   174	            new HudModuleInfo("blocks", "Block Counter"), new HudModuleInfo("xpLevel", "XP & Level"),
+   175	            new HudModuleInfo("netherCoords", "Nether / Portal Coords"), new HudModuleInfo("chunkCoords", "Chunk Coordinates"),
+   176	            new HudModuleInfo("daylight", "Daylight Countdown"), new HudModuleInfo("compass", "Compass Bar"),
+   177	            new HudModuleInfo("combatTarget", "Combat Target HP"), new HudModuleInfo("durabilityAlert", "Low Durability Alert"), new HudModuleInfo("perfectMend", "Perfect Mend (PvP)"),
+   178	            new HudModuleInfo("helmetDura", "Helmet Dura"),
+   179	            new HudModuleInfo("chestDura", "Chestplate Dura"),
+   180	            new HudModuleInfo("legsDura", "Leggings Dura"),
+   181	            new HudModuleInfo("bootsDura", "Boots Dura"),
+   182	            new HudModuleInfo("mediaPlayer", "Media Player (Auto)")
+   183	    );
+   184	
+   185	    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
+   186	    private static ItemStack previewHelm, previewChest, previewLegs, previewBoots;
+   187	    private static ItemStack getPreviewHelm() { return previewHelm != null ? previewHelm : (previewHelm = new ItemStack(Items.DIAMOND_HELMET)); }
+   188	    private static ItemStack getPreviewChest() { return previewChest != null ? previewChest : (previewChest = new ItemStack(Items.DIAMOND_CHESTPLATE)); }
+   189	    private static ItemStack getPreviewLegs() { return previewLegs != null ? previewLegs : (previewLegs = new ItemStack(Items.DIAMOND_LEGGINGS)); }
+   190	    private static ItemStack getPreviewBoots() { return previewBoots != null ? previewBoots : (previewBoots = new ItemStack(Items.DIAMOND_BOOTS)); }
+   191	    private static final int CONNECT_GAP = 6, MAX_HUD = 48;
+   192	    private static final int[] HX = new int[MAX_HUD], HY = new int[MAX_HUD], HW = new int[MAX_HUD], HH = new int[MAX_HUD];
+   193	    private static final int[] HACC = new int[MAX_HUD], HPAR = new int[MAX_HUD];
+   194	    private static final boolean[] HSINGLE = new boolean[MAX_HUD], HVIS = new boolean[MAX_HUD];
+   195	    @SuppressWarnings("unchecked")
+   196	    private static final List<String>[] HLINES = new List[MAX_HUD];
+   197	    private static long lastSlowMs = 0L;
+   198	    private static String cachedMemory = "RAM: --", cachedIrlTime = "Time: --", cachedPlaytime = "Session: 00:00:00", cachedResources = "Fe:0 Au:0 Dia:0 Em:0";
+   199	    private static String cachedTotems = "Totems: 0", cachedArrows = "Arrows: 0", cachedPearls = "Pearls: 0", cachedGapples = "Gapples: 0", cachedBlocks = "Blocks: 0";
+   200	
+   201	    private LiteHudRenderer() {}
+   202	
+   203	    public static void extract(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+   204	        LiteConfig cfg = LiteConfig.get();
+   205	        if (LitePhotoMode.isCapturing()) return;
+   206	        if (!cfg.hudEnabled) { LitePhotoMode.renderToast(graphics, Minecraft.getInstance()); return; }
+   207	        Minecraft mc = Minecraft.getInstance();
+   208	        if (mc.player == null || mc.gui.screen() != null || mc.gui.hud.isHidden()) return;
+   209	        refreshSlowSamples(mc);
+   210	        int count = 0;
+   211	        for (HudModuleInfo mod : MODULES) {
+   212	            LiteConfig.HudWidgetConfig wc = cfg.widget(mod.id());
+   213	            if (!wc.enabled) continue;
+   214	            if ("mediaPlayer".equals(mod.id())) {
+   215	                LiteMediaController.ensureStarted();
+   216	                LiteMediaController.renderWidget(graphics, mc, wc.x, wc.y, cfg.hudBgAlpha, false, false, 0, 0, wc.scale <= 0.1f ? 1.0f : wc.scale);
+   217	                continue;
+   218	            }
+   219	            if ("keystrokes".equals(mod.id())) {
+   220	                renderKeystrokes(graphics, mc, wc.x, wc.y, cfg.hudBgAlpha, false, false);
+   221	                continue;
+   222	            }
+   223	            if ("helmetDura".equals(mod.id()) || "chestDura".equals(mod.id()) || "legsDura".equals(mod.id()) || "bootsDura".equals(mod.id()) || "armor".equals(mod.id())) {
+   224	                renderModule(graphics, mc, mod.id(), wc.x, wc.y, cfg.hudBgAlpha, false, false, wc.scale <= 0.1f ? 1.0f : wc.scale);
+   225	                continue;
+   226	            }
+   227	            if (count >= MAX_HUD) continue;
+   228	            List<String> lines = buildLines(mc, mod.id(), false);
+   229	            if (lines.isEmpty()) continue;
+   230	            int maxW = 0;
+   231	            for (int i = 0; i < lines.size(); i++) maxW = Math.max(maxW, mc.font.width(lines.get(i)));
+   232	            boolean single = lines.size() == 1;
+   233	            HX[count] = wc.x; HY[count] = wc.y;
+   234	            HW[count] = maxW + (single ? 18 : 16); HH[count] = lines.size() * 11 + 7;
+   235	            HACC[count] = moduleAccent(mod.id()); HSINGLE[count] = single;
+   236	            HLINES[count] = lines; HPAR[count] = count; HVIS[count] = false;
+   237	            count++;
+   238	        }
+   239	        renderConnectedGroups(graphics, mc, count, cfg.hudBgAlpha);
+   240	        com.liteclient.script.LiteScriptEngine.renderHuds(graphics, mc, cfg.hudBgAlpha);
+   241	        LitePhotoMode.renderToast(graphics, mc);
+   242	    }
+   243	
+   244	    private static int hudFind(int i) {
+   245	        while (HPAR[i] != i) { HPAR[i] = HPAR[HPAR[i]]; i = HPAR[i]; }
+   246	        return i;
+   247	    }
+   248	
+   249	    private static int overlap(int a1, int a2, int b1, int b2) { return Math.min(a2, b2) - Math.max(a1, b1); }
+   250	
+   251	    private static boolean shouldConnect(int a, int b) {
+   252	        int xOv = overlap(HX[a], HX[a] + HW[a], HX[b], HX[b] + HW[b]);
+   253	        int yOv = overlap(HY[a], HY[a] + HH[a], HY[b], HY[b] + HH[b]);
+   254	        int yGap = Math.max(HY[a], HY[b]) - Math.min(HY[a] + HH[a], HY[b] + HH[b]);
+   255	        if (yGap <= CONNECT_GAP && xOv >= Math.min(HW[a], HW[b]) / 3) return true;
+   256	        int xGap = Math.max(HX[a], HX[b]) - Math.min(HX[a] + HW[a], HX[b] + HW[b]);
+   257	        return xGap <= CONNECT_GAP && yOv >= Math.min(HH[a], HH[b]) / 2;
+   258	    }
+   259	
+   260	    private static void renderConnectedGroups(GuiGraphicsExtractor g, Minecraft mc, int count, int alpha) {
+   261	        for (int i = 0; i < count; i++) {
+   262	            for (int j = i + 1; j < count; j++) {
+   263	                if (shouldConnect(i, j)) {
+   264	                    int ra = hudFind(i), rb = hudFind(j);
+   265	                    if (ra != rb) HPAR[rb] = ra;
+   266	                }
+   267	            }
+   268	        }
+   269	        int a = Math.max(0, Math.min(255, alpha));
+   270	        int bg = PolyUI.withAlpha(PolyUI.BG_BASE, a);
+   271	        int bd = PolyUI.withAlpha(PolyUI.BORDER_HOVER, Math.min(220, a + 45));
+   272	        int sheen = a >= 40 ? PolyUI.withAlpha(0xFFFFFF, Math.min(24, a / 8)) : 0;
+   273	        int divCol = PolyUI.withAlpha(0xFFFFFF, Math.min(34, Math.max(12, a / 6)));
+   274	
+   275	        for (int i = 0; i < count; i++) {
+   276	            int root = hudFind(i);
+   277	            if (HVIS[root]) continue;
+   278	            HVIS[root] = true;
+   279	            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, members = 0;
+   280	            for (int j = 0; j < count; j++) {
+   281	                if (hudFind(j) != root) continue;
+   282	                minX = Math.min(minX, HX[j]); minY = Math.min(minY, HY[j]);
+   283	                maxX = Math.max(maxX, HX[j] + HW[j]); maxY = Math.max(maxY, HY[j] + HH[j]);
+   284	                members++;
+   285	            }
+   286	            if (a > 0) {
+   287	                PolyUI.drawCard(g, minX, minY, maxX - minX, maxY - minY, members == 1 && HSINGLE[i] ? 5 : 6, bg, bd, sheen, false);
+   288	            }
+   289	            if (members > 1 && a > 0) {
+   290	                for (int p = 0; p < count; p++) {
+   291	                    if (hudFind(p) != root) continue;
+   292	                    for (int q = 0; q < count; q++) {
+   293	                        if (p == q || hudFind(q) != root) continue;
+   294	                        int yGap = HY[q] - (HY[p] + HH[p]);
+   295	                        if (yGap >= -2 && yGap <= CONNECT_GAP && overlap(HX[p], HX[p] + HW[p], HX[q], HX[q] + HW[q]) >= Math.min(HW[p], HW[q]) / 3) {
+   296	                            int dy = (HY[p] + HH[p] + HY[q]) / 2;
+   297	                            g.fill(minX + 6, dy, maxX - 6, dy + 1, divCol);
+   298	                        }
+   299	                        int xGap = HX[q] - (HX[p] + HW[p]);
+   300	                        if (xGap >= -2 && xGap <= CONNECT_GAP && overlap(HY[p], HY[p] + HH[p], HY[q], HY[q] + HH[q]) >= Math.min(HH[p], HH[q]) / 2) {
+   301	                            int dx = (HX[p] + HW[p] + HX[q]) / 2;
+   302	                            g.fill(dx, minY + 4, dx + 1, maxY - 4, divCol);
+   303	                        }
+   304	                    }
+   305	                }
+   306	            }
+   307	            for (int j = 0; j < count; j++) {
+   308	                if (hudFind(j) != root) continue;
+   309	                int x = HX[j], y = HY[j], h = HH[j], acc = HACC[j];
+   310	                boolean single = HSINGLE[j];
+   311	                if (a > 0) {
+   312	                    if (single) g.fill(x + 6, y + h / 2 - 1, x + 9, y + h / 2 + 2, acc);
+   313	                    else PolyUI.roundedFill(g, x + 4, y + 6, 2, h - 12, 1, acc);
+   314	                }
+   315	                int tx = x + (single ? 12 : 10), ty = y + 4;
+   316	                List<String> lines = HLINES[j];
+   317	                for (int k = 0; k < lines.size(); k++) { g.text(mc.font, lines.get(k), tx, ty, PolyUI.TEXT_PRIMARY, true); ty += 11; }
+   318	                HLINES[j] = null;
+   319	            }
+   320	        }
+   321	    }
+   322	
+   323	    public static BoxBounds renderEditorPreview(GuiGraphicsExtractor g, Minecraft mc, String id, int x, int y, boolean highlight) {
+   324	        if (mc.player != null) refreshSlowSamples(mc);
+   325	        float sc = LiteConfig.get().widget(id).scale;
+   326	        return renderModule(g, mc, id, x, y, Math.max(120, LiteConfig.get().hudBgAlpha), true, highlight, sc <= 0.1f ? 1.0f : sc);
+   327	    }
+   328	
+   329	    private static void refreshSlowSamples(Minecraft mc) {
+   330	        long now = System.currentTimeMillis();
+   331	        if (now - lastSlowMs < 250L) return;
+   332	        lastSlowMs = now;
+   333	        Runtime rt = Runtime.getRuntime();
+   334	        long usedMb = (rt.totalMemory() - rt.freeMemory()) >> 20, maxMb = rt.maxMemory() >> 20;
+   335	        int pct = maxMb > 0 ? (int) ((usedMb * 100L) / maxMb) : 0;
+   336	        cachedMemory = "RAM: " + pct + "% (" + usedMb + "/" + maxMb + " MB)";
+   337	        cachedIrlTime = "Time: " + LocalTime.now().format(TIME_FMT);
+   338	        long sec = HudTracker.getPlaytimeSeconds();
+   339	        cachedPlaytime = String.format("Session: %02d:%02d:%02d", sec / 3600L, (sec % 3600L) / 60L, sec % 60L);
+   340	        if (mc.player != null) {
+   341	            Inventory inv = mc.player.getInventory();
+   342	            int gap = countItem(inv, Items.GOLDEN_APPLE);
+   343	            cachedResources = "Fe:" + countItem(inv, Items.IRON_INGOT) + " Au:" + countItem(inv, Items.GOLD_INGOT)
+   344	                    + " Dia:" + countItem(inv, Items.DIAMOND) + " Em:" + countItem(inv, Items.EMERALD) + (gap > 0 ? " Gap:" + gap : "");
+   345	            int eGap = countItem(inv, Items.ENCHANTED_GOLDEN_APPLE);
+   346	            int arr = countItem(inv, Items.ARROW) + countItem(inv, Items.TIPPED_ARROW) + countItem(inv, Items.SPECTRAL_ARROW);
+   347	            int blk = 0;
+   348	            for (int i = 0; i < inv.getContainerSize(); i++) {
+   349	                ItemStack st = inv.getItem(i);
+   350	                if (!st.isEmpty() && st.getItem() instanceof BlockItem) blk += st.getCount();
+   351	            }
+   352	            cachedTotems = "Totems: " + countItem(inv, Items.TOTEM_OF_UNDYING);
+   353	            cachedArrows = "Arrows: " + arr;
+   354	            cachedPearls = "Pearls: " + countItem(inv, Items.ENDER_PEARL);
+   355	            cachedGapples = eGap > 0 ? "Gapples: " + gap + " (+" + eGap + " EG)" : "Gapples: " + gap;
+   356	            cachedBlocks = "Blocks: " + blk;
+   357	        }
+   358	    }
+   359	
+   360	    private static BoxBounds renderModule(GuiGraphicsExtractor g, Minecraft mc, String id, int x, int y, int alpha, boolean preview, boolean hi, float scale) {
+   361	        if ("helmetDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.HEAD, getPreviewHelm(), "Helm", x, y, alpha, preview, hi, scale);
+   362	        if ("chestDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.CHEST, getPreviewChest(), "Chest", x, y, alpha, preview, hi, scale);
+   363	        if ("legsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.LEGS, getPreviewLegs(), "Legs", x, y, alpha, preview, hi, scale);
+   364	        if ("bootsDura".equals(id)) return renderArmorSlotUku(g, mc, EquipmentSlot.FEET, getPreviewBoots(), "Boots", x, y, alpha, preview, hi, scale);
+   365	        if ("armor".equals(id)) return renderFullArmorUku(g, mc, x, y, alpha, preview, hi, scale);
+   366	        if ("mediaPlayer".equals(id)) return LiteMediaController.renderWidget(g, mc, x, y, alpha, preview, false, 0, 0, scale);
+   367	        if ("keystrokes".equals(id)) return renderKeystrokes(g, mc, x, y, alpha, preview, hi);
+   368	        List<String> lines = buildLines(mc, id, preview);
+   369	        if (lines.isEmpty()) return new BoxBounds(x, y, 0, 0);
+   370	        int maxW = 0;
+   371	        for (String line : lines) maxW = Math.max(maxW, mc.font.width(line));
+   372	        boolean single = lines.size() == 1;
+   373	        int accent = moduleAccent(id);
+   374	        int textX = x + (single ? 12 : 10);
+   375	        int w = maxW + (single ? 18 : 16), h = lines.size() * 11 + 7;
+   376	        boolean scaled = Math.abs(scale - 1.0f) > 0.01f;
+   377	        if (scaled) {
+   378	            g.pose().pushMatrix();
+   379	            g.pose().translate((float) x, (float) y);
+   380	            g.pose().scale(scale, scale);
+   381	            g.pose().translate((float) -x, (float) -y);
+   382	        }
+   383	        try {
+   384	            if (alpha > 0 || preview) {
+   385	                int a = Math.max(preview ? 150 : 0, Math.min(255, alpha));
+   386	                int bg = PolyUI.withAlpha(PolyUI.BG_BASE, a);
+   387	                int bd = hi ? PolyUI.ACCENT_HOVER : (preview ? PolyUI.withAlpha(PolyUI.ACCENT, 0x99) : PolyUI.withAlpha(PolyUI.BORDER_HOVER, Math.min(220, a + 45)));
+   388	                int sheen = a >= 40 ? PolyUI.withAlpha(0xFFFFFF, Math.min(24, a / 8)) : 0;
+   389	                PolyUI.drawCard(g, x, y, w, h, single ? 5 : 6, bg, bd, sheen, false);
+   390	                if (single) {
+   391	                    g.fill(x + 6, y + h / 2 - 1, x + 9, y + h / 2 + 2, accent);
+   392	                } else {
+   393	                    PolyUI.roundedFill(g, x + 4, y + 6, 2, h - 12, 1, accent);
+   394	                }
+   395	            }
+   396	            int ty = y + 4;
+   397	            for (String line : lines) { g.text(mc.font, line, textX, ty, PolyUI.TEXT_PRIMARY, true); ty += 11; }
+   398	        } finally {
+   399	            if (scaled) g.pose().popMatrix();
+   400	        }
+   401	        return new BoxBounds(x, y, w, h);
+   402	    }
+   403	
+   404	    private static int moduleAccent(String id) {
+   405	        return switch (id) {
+   406	            case "fps", "tps", "ping", "cps", "vitals", "saturation", "xpLevel", "combatTarget", "perfectMend" -> PolyUI.GREEN;
+   407	            case "coords", "direction", "biome", "speed", "sprintStatus", "gamemode", "serverIp", "netherCoords", "chunkCoords", "compass" -> PolyUI.SKY;
+   408	            case "combo", "reach", "resources", "day", "gameTime", "irlTime", "playtime", "lightLevel", "totems", "arrows", "gapples", "blocks", "daylight", "durabilityAlert" -> PolyUI.AMBER;
+   409	            case "potions", "account", "armor", "heldItem", "pearls" -> PolyUI.VIOLET;
+   410	            case "helmetDura", "chestDura", "legsDura", "bootsDura" -> {
+   411	                Minecraft m = Minecraft.getInstance();
+   412	                if (m.player == null) yield PolyUI.ACCENT_HOVER;
+   413	                EquipmentSlot slot = switch (id) {
+   414	                    case "helmetDura" -> EquipmentSlot.HEAD;
+   415	                    case "chestDura" -> EquipmentSlot.CHEST;
+   416	                    case "legsDura" -> EquipmentSlot.LEGS;
+   417	                    default -> EquipmentSlot.FEET;
+   418	                };
+   419	                ItemStack st = m.player.getItemBySlot(slot);
+   420	                if (st.isEmpty() || !st.isDamageableItem() || st.getMaxDamage() <= 0) yield PolyUI.ACCENT_HOVER;
+   421	                int pct = ((st.getMaxDamage() - st.getDamageValue()) * 100) / st.getMaxDamage();
+   422	                if (pct > 60) yield PolyUI.GREEN;
+   423	                if (pct >= 25) yield PolyUI.AMBER;
+   424	                yield PolyUI.DANGER;
+   425	            }
+   426	            default -> PolyUI.ACCENT_HOVER;
+   427	        };
+   428	    }
+   429	
+   430	    private static BoxBounds renderKeystrokes(GuiGraphicsExtractor g, Minecraft mc, int x, int y, int alpha, boolean preview, boolean hi) {
+   431	        int ks = 20, gap = 2, totalW = ks * 3 + gap * 2, totalH = ks * 3 + gap * 2 + 14;
+   432	        drawKey(g, mc, x + ks + gap, y, ks, ks, "W", !preview && mc.options.keyUp.isDown(), alpha);
+   433	        drawKey(g, mc, x, y + ks + gap, ks, ks, "A", !preview && mc.options.keyLeft.isDown(), alpha);
+   434	        drawKey(g, mc, x + ks + gap, y + ks + gap, ks, ks, "S", !preview && mc.options.keyDown.isDown(), alpha);
+   435	        drawKey(g, mc, x + (ks + gap) * 2, y + ks + gap, ks, ks, "D", !preview && mc.options.keyRight.isDown(), alpha);
+   436	        int my = y + (ks + gap) * 2, hw = (totalW - gap) / 2;
+   437	        drawKey(g, mc, x, my, hw, ks, "LMB", !preview && mc.options.keyAttack.isDown(), alpha);
+   438	        drawKey(g, mc, x + hw + gap, my, totalW - hw - gap, ks, "RMB", !preview && mc.options.keyUse.isDown(), alpha);
+   439	        drawKey(g, mc, x, my + ks + gap, totalW, 12, "SPACE", !preview && mc.options.keyJump.isDown(), alpha);
+   440	        if (hi || preview) PolyUI.roundedOutline(g, x - 2, y - 2, totalW + 4, totalH + 4, 6, hi ? PolyUI.ACCENT_HOVER : PolyUI.withAlpha(PolyUI.ACCENT, 0x80));
+   441	        return new BoxBounds(x, y, totalW, totalH);
+   442	    }
+   443	
+   444	    private static void drawKey(GuiGraphicsExtractor g, Minecraft mc, int x, int y, int w, int h, String label, boolean down, int alpha) {
+   445	        int a = Math.max(0, Math.min(255, alpha));
+   446	        int bg = down ? PolyUI.withAlpha(PolyUI.ACCENT, 0xE6) : PolyUI.withAlpha(PolyUI.BG_BASE, Math.max(90, a));
+   447	        int bd = down ? PolyUI.ACCENT_HOVER : PolyUI.withAlpha(PolyUI.BORDER_HOVER, Math.min(230, Math.max(120, a + 45)));
+   448	        int sheen = down ? PolyUI.SHEEN_BRIGHT : PolyUI.SHEEN;
+   449	        PolyUI.drawCard(g, x, y, w, h, 5, bg, bd, sheen, false);
+   450	        if ("SPACE".equals(label)) {
+   451	            int barCol = down ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED;
+   452	            PolyUI.roundedFill(g, x + 14, y + h / 2 - 1, Math.max(8, w - 28), 2, 1, barCol);
+   453	        } else {
+   454	            g.centeredText(mc.font, label, x + w / 2, y + (h - 8) / 2, down ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_PRIMARY);
+   455	        }
+   456	    }
+   457	
+   458	    private static List<String> buildLines(Minecraft mc, String id, boolean preview) {
+   459	        if (preview && mc.player == null) return List.of(previewSample(mc, id));
+   460	        List<String> out = new ArrayList<>(4);
+   461	        switch (id) {
+   462	            case "fps" -> out.add("FPS: " + mc.getFps());
+   463	            case "memory" -> out.add(cachedMemory);
+   464	            case "ping" -> {
+   465	                int ping = 0;
+   466	                if (mc.getConnection() != null && mc.player != null) {
+   467	                    PlayerInfo info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+   468	                    if (info != null) ping = info.getLatency();
+   469	                }
+   470	                out.add("Ping: " + ping + " ms");
+   471	            }
+   472	            case "tps" -> out.add(String.format(Locale.ROOT, "TPS: %.1f", HudTracker.getTps()));
+   473	            case "cps" -> out.add("CPS: " + HudTracker.getLeftCps() + " | " + HudTracker.getRightCps());
+   474	            case "combo" -> out.add("Combo: " + HudTracker.getCombo());
+   475	            case "reach" -> { double r = HudTracker.getLastReach(); out.add(r > 0 ? String.format(Locale.ROOT, "Reach: %.2fm", r) : "Reach: --"); }
+   476	            case "coords" -> out.add("XYZ: " + mc.player.getBlockX() + ", " + mc.player.getBlockY() + ", " + mc.player.getBlockZ());
+   477	            case "direction" -> out.add("Dir: " + facingText(mc.player.getYRot()));
+   478	            case "biome" -> {
+   479	                if (mc.level != null) {
+   480	                    Holder<Biome> h = mc.level.getBiome(mc.player.blockPosition());
+   481	                    Optional<ResourceKey<Biome>> k = h.unwrapKey();
+   482	                    out.add("Biome: " + k.map(v -> prettifyId(v.identifier().getPath())).orElse("Unknown"));
+   483	                }
+   484	            }
+   485	            case "speed" -> out.add(String.format(Locale.ROOT, "Speed: %.2f m/s", Math.hypot(mc.player.getX() - mc.player.xo, mc.player.getZ() - mc.player.zo) * 20.0));
+   486	            case "gamemode" -> out.add("Mode: " + (mc.gameMode != null ? prettifyId(mc.gameMode.getPlayerMode().getName()) : "Unknown"));
+   487	            case "serverIp" -> { ServerData s = mc.getCurrentServer(); out.add("Server: " + (s != null ? s.ip : "Singleplayer")); }
+   488	            case "day" -> out.add("Day: " + (mc.level != null ? (mc.level.getOverworldClockTime() / 24000L) : 0L));
+   489	            case "gameTime" -> {
+   490	                long t = mc.level != null ? ((mc.level.getOverworldClockTime() + 6000L) % 24000L) : 0L;
+   491	                out.add(String.format("MC Time: %02d:%02d", (int) (t / 1000L), (int) ((t % 1000L) * 60L / 1000L)));
+   492	            }
+   493	            case "irlTime" -> out.add(cachedIrlTime);
+   494	            case "playtime" -> out.add(cachedPlaytime);
+   495	            case "lightLevel" -> {
+   496	                if (mc.level != null) {
+   497	                    BlockPos p = mc.player.blockPosition();
+   498	                    int b = mc.level.getBrightness(LightLayer.BLOCK, p), s = mc.level.getBrightness(LightLayer.SKY, p);
+   499	                    out.add("Light: " + Math.max(b, s) + " (B:" + b + " S:" + s + ")");
+   500	                }
+   501	            }
+   502	            case "sprintStatus" -> {
+   503	                if (mc.player.getAbilities().flying) out.add("[Flying]");
+   504	                else if (mc.player.isShiftKeyDown()) out.add("[Sneaking]");
+   505	                else if (mc.player.isSprinting()) out.add("[Sprinting]");
+   506	                else if (preview) out.add("[Standing]");
+   507	            }
+   508	            case "vitals" -> {
+   509	                int air = mc.player.getMaxAirSupply() > 0 ? Math.max(0, (mc.player.getAirSupply() * 100) / mc.player.getMaxAirSupply()) : 100;
+   510	                out.add(String.format(Locale.ROOT, "HP: %.1f/%.0f | Arm: %d | Air: %d%%", mc.player.getHealth(), mc.player.getMaxHealth(), mc.player.getArmorValue(), air));
+   511	            }
+   512	            case "saturation" -> out.add(String.format(Locale.ROOT, "Food: %d | Sat: %.1f", mc.player.getFoodData().getFoodLevel(), mc.player.getFoodData().getSaturationLevel()));
+   513	            case "lookingAt" -> {
+   514	                HitResult hit = mc.hitResult;
+   515	                if (hit instanceof BlockHitResult bhr && mc.level != null) out.add("Target: " + mc.level.getBlockState(bhr.getBlockPos()).getBlock().getName().getString());
+   516	                else if (hit instanceof EntityHitResult ehr) out.add(ehr.getEntity() instanceof LivingEntity le ? String.format(Locale.ROOT, "Target: %s (%.1f HP)", le.getDisplayName().getString(), le.getHealth()) : "Target: " + ehr.getEntity().getDisplayName().getString());
+   517	                else if (preview) out.add("Target: None");
+   518	            }
+   519	            case "heldItem" -> {
+   520	                ItemStack hand = mc.player.getItemBySlot(EquipmentSlot.MAINHAND);
+   521	                if (!hand.isEmpty()) out.add(formatItem(hand)); else if (preview) out.add("Hand: Empty");
+   522	            }
+   523	            case "helmetDura" -> {
+   524	                ItemStack st = mc.player.getItemBySlot(EquipmentSlot.HEAD);
+   525	                if (!st.isEmpty() && st.isDamageableItem()) out.add("Helm: " + slotDura(st));
+   526	                else if (preview) out.add("Helm: 342/363 (94%)");
+   527	            }
+   528	            case "chestDura" -> {
+   529	                ItemStack st = mc.player.getItemBySlot(EquipmentSlot.CHEST);
+   530	                if (!st.isEmpty() && st.isDamageableItem()) out.add("Chest: " + slotDura(st));
+   531	                else if (preview) out.add("Chest: 350/528 (66%)");
+   532	            }
+   533	            case "legsDura" -> {
+   534	                ItemStack st = mc.player.getItemBySlot(EquipmentSlot.LEGS);
+   535	                if (!st.isEmpty() && st.isDamageableItem()) out.add("Legs: " + slotDura(st));
+   536	                else if (preview) out.add("Legs: 348/495 (70%)");
+   537	            }
+   538	            case "bootsDura" -> {
+   539	                ItemStack st = mc.player.getItemBySlot(EquipmentSlot.FEET);
+   540	                if (!st.isEmpty() && st.isDamageableItem()) out.add("Boots: " + slotDura(st));
+   541	                else if (preview) out.add("Boots: 340/429 (79%)");
+   542	            }
+   543	            case "armor" -> {
+   544	                EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+   545	                String[] names = {"Helm", "Chest", "Legs", "Boots"};
+   546	                for (int i = 0; i < 4; i++) { ItemStack st = mc.player.getItemBySlot(slots[i]); if (!st.isEmpty()) out.add(names[i] + ": " + shortDur(st)); }
+   547	                if (out.isEmpty() && preview) out.add("Armor: None");
+   548	            }
+   549	            case "potions" -> {
+   550	                for (MobEffectInstance eff : mc.player.getActiveEffects()) {
+   551	                    String amp = eff.getAmplifier() > 0 ? " " + (eff.getAmplifier() + 1) : "";
+   552	                    String dur = eff.isInfiniteDuration() ? "inf" : String.format("%02d:%02d", Math.max(0, eff.getDuration() / 20) / 60, Math.max(0, eff.getDuration() / 20) % 60);
+   553	                    out.add(eff.getEffect().value().getDisplayName().getString() + amp + " " + dur);
+   554	                }
+   555	                if (out.isEmpty() && preview) out.add("Potions: None");
+   556	            }
+   557	            case "resources" -> out.add(cachedResources);
+   558	            case "account" -> out.add(mc.getUser().getName() + " (" + AccountManager.getCurrentModeLabel() + ")");
+   559	            case "totems" -> out.add(cachedTotems);
+   560	            case "arrows" -> out.add(cachedArrows);
+   561	            case "pearls" -> out.add(cachedPearls);
+   562	            case "gapples" -> out.add(cachedGapples);
+   563	            case "blocks" -> out.add(cachedBlocks);
+   564	            case "xpLevel" -> out.add("XP: Lv " + mc.player.experienceLevel + " (" + Math.round(mc.player.experienceProgress * 100f) + "%)");
+   565	            case "netherCoords" -> {
+   566	                if (mc.level != null && mc.level.dimension() == Level.NETHER) {
+   567	                    out.add("Overworld: " + (mc.player.getBlockX() * 8) + ", " + (mc.player.getBlockZ() * 8));
+   568	                } else {
+   569	                    out.add("Nether: " + Math.floorDiv(mc.player.getBlockX(), 8) + ", " + Math.floorDiv(mc.player.getBlockZ(), 8));
+   570	                }
+   571	            }
+   572	            case "chunkCoords" -> {
+   573	                int bx = mc.player.getBlockX(), by = mc.player.getBlockY(), bz = mc.player.getBlockZ();
+   574	                out.add("Chunk: " + (bx >> 4) + ", " + (bz >> 4) + " (" + (bx & 15) + "," + (by & 15) + "," + (bz & 15) + ")");
+   575	            }
+   576	            case "daylight" -> {
+   577	                if (mc.level != null) {
+   578	                    long tod = mc.level.getOverworldClockTime() % 24000L;
+   579	                    boolean day = tod < 12000L;
+   580	                    long remSec = ((day ? 12000L - tod : 24000L - tod)) / 20L;
+   581	                    out.add(String.format("%s in %02d:%02d", day ? "Sunset" : "Sunrise", remSec / 60L, remSec % 60L));
+   582	                }
+   583	            }
+   584	            case "compass" -> out.add(compassText(mc.player.getYRot()));
+   585	            case "combatTarget" -> {
+   586	                if (mc.hitResult instanceof EntityHitResult ehr && ehr.getEntity() instanceof LivingEntity le) {
+   587	                    out.add(String.format(Locale.ROOT, "%s: %.1f/%.0f HP (%.1fm)", le.getDisplayName().getString(), le.getHealth(), le.getMaxHealth(), mc.player.distanceTo(le)));
+   588	                } else if (preview) {
+   589	                    out.add("Zombie: 16.0/20 HP (2.8m)");
+   590	                }
+   591	            }
+   592	            case "durabilityAlert" -> {
+   593	                EquipmentSlot[] slots = {EquipmentSlot.MAINHAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+   594	                String[] names = {"Hand", "Helm", "Chest", "Legs", "Boots"};
+   595	                for (int i = 0; i < slots.length; i++) {
+   596	                    ItemStack st = mc.player.getItemBySlot(slots[i]);
+   597	                    if (!st.isEmpty() && st.isDamageableItem() && st.getMaxDamage() > 0) {
+   598	                        int pct = Math.max(0, ((st.getMaxDamage() - st.getDamageValue()) * 100) / st.getMaxDamage());
+   599	                        if (pct < 20) out.add("! " + names[i] + ": " + pct + "%");
+   600	                    }
+   601	                }
+   602	                if (out.isEmpty() && preview) out.add("! Boots: 12%");
+   603	            }
+   604	            case "perfectMend" -> {
+   605	                EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+   606	                String[] names = {"Helm", "Chest", "Legs", "Boots"};
+   607	                int[] curDuras = new int[4];
+   608	                int[] maxDuras = new int[4];
+   609	                int minD = Integer.MAX_VALUE, maxD = Integer.MIN_VALUE, minIdx = 0, count = 0;
+   610	                int setCeiling = Integer.MAX_VALUE; // Lowest max-durability in the set (always Helmet in vanilla)
+   611	
+   612	                for (int i = 0; i < 4; i++) {
+   613	                    ItemStack st = mc.player.getItemBySlot(slots[i]);
+   614	                    if (!st.isEmpty() && st.isDamageableItem()) {
+   615	                        int max = st.getMaxDamage();
+   616	                        int cur = Math.max(0, max - st.getDamageValue());
+   617	                        curDuras[i] = cur;
+   618	                        maxDuras[i] = max;
+   619	                        count++;
+   620	                        if (cur < minD) { minD = cur; minIdx = i; }
+   621	                        if (cur > maxD) { maxD = cur; }
+   622	                        if (max < setCeiling) { setCeiling = max; }
+   623	                    } else {
+   624	                        curDuras[i] = -1;
+   625	                    }
+   626	                }
+   627	
+   628	                if (count == 4) {
+   629	                    int delta = maxD - minD;
+   630	                    // Line 1: Live current durability readout
+   631	                    out.add(String.format("H:%d · C:%d · L:%d · B:%d", curDuras[0], curDuras[1], curDuras[2], curDuras[3]));
+   632	
+   633	                    // 1 bottle drops avg 7.2 XP = ~14.4 durability repair on Mending
+   634	                    final double DURA_PER_BOTTLE = 14.4;
+   635	
+   636	                    if (delta <= 18) {
+   637	                        // All pieces are closely matched!
+   638	                        if (minD >= setCeiling - 12) {
+   639	                            out.add(String.format("[PERFECT MEND ✔] Max Set Sync (%d)", setCeiling));
+   640	                        } else {
+   641	                            // Calculate bottles to push the whole synchronized set together up to setCeiling
+   642	                            int totalDuraNeeded = 0;
+   643	                            for (int d : curDuras) totalDuraNeeded += Math.max(0, setCeiling - d);
+   644	                            int pushBottles = Math.max(1, (int) Math.ceil(totalDuraNeeded / DURA_PER_BOTTLE));
+   645	                            out.add(String.format("[BALANCED ~%d ✔] (Δ%d)", minD, delta));
+   646	                            out.add(String.format("Push Set to %d max (+%db)", setCeiling, pushBottles));
+   647	                        }
+   648	                    } else {
+   649	                        // Imbalanced! Step 1: Equalize lowest piece to the current higher baseline
+   650	                        int targetBase = Math.min(maxD, setCeiling);
+   651	                        int duraToEqualize = Math.max(0, targetBase - minD);
+   652	                        int bottlesToEqualize = Math.max(1, (int) Math.ceil(duraToEqualize / DURA_PER_BOTTLE));
+   653	
+   654	                        // Pieces to strip so 100% of bottles funnel strictly into the low piece
+   655	                        StringBuilder strip = new StringBuilder();
+   656	                        for (int i = 0; i < 4; i++) {
+   657	                            if (i != minIdx && curDuras[i] > minD + 25) {
+   658	                                if (strip.length() > 0) strip.append(", ");
+   659	                                strip.append(names[i]);
+   660	                            }
+   661	                        }
+   662	
+   663	                        // Total bottles needed to bring entire set from current state up to safe set ceiling
+   664	                        int fullSetDeficit = 0;
+   665	                        for (int d : curDuras) fullSetDeficit += Math.max(0, setCeiling - d);
+   666	                        int totalBottles = Math.max(1, (int) Math.ceil(fullSetDeficit / DURA_PER_BOTTLE));
+   667	
+   668	                        out.add(String.format("Sync: %s %d->%d (+%db)", names[minIdx], minD, targetBase, bottlesToEqualize));
+   669	                        if (strip.length() > 0) {
+   670	                            out.add("Take off: " + strip.toString());
+   671	                        }
+   672	                        out.add(String.format("Set Cap: %d | Full Sync: +%db", setCeiling, totalBottles));
+   673	                    }
+   674	                } else if (preview) {
+   675	                    out.add("H:70 · C:230 · L:215 · B:180");
+   676	                    out.add("Sync: Helm 70->230 (+11b)");
+   677	                    out.add("Take off: Chest, Legs");
+   678	                    out.add("Set Cap: 363 | Full Sync: +34b");
+   679	                }
+   680	            }
+   681	        }
+   682	        return out;
+   683	    }
+   684	
+   685	    private static String previewSample(Minecraft mc, String id) {
+   686	        return switch (id) {
+   687	            case "fps" -> "FPS: " + mc.getFps(); case "memory" -> "RAM: 42% (1720/4096 MB)"; case "ping" -> "Ping: 24 ms";
+   688	            case "tps" -> "TPS: 20.0"; case "cps" -> "CPS: 8 | 4"; case "combo" -> "Combo: 3"; case "reach" -> "Reach: 2.95m";
+   689	            case "coords" -> "XYZ: 120, 64, -240"; case "direction" -> "Dir: North (-Z)"; case "biome" -> "Biome: Plains";
+   690	            case "speed" -> "Speed: 5.61 m/s"; case "gamemode" -> "Mode: Survival"; case "serverIp" -> "Server: Singleplayer";
+   691	            case "day" -> "Day: 1"; case "gameTime" -> "MC Time: 12:00"; case "irlTime" -> "Time: " + LocalTime.now().format(TIME_FMT);
+   692	            case "playtime" -> cachedPlaytime; case "lightLevel" -> "Light: 15 (B:0 S:15)"; case "sprintStatus" -> "[Sprinting]";
+   693	            case "vitals" -> "HP: 20.0/20 | Arm: 20 | Air: 100%"; case "saturation" -> "Food: 20 | Sat: 5.0"; case "lookingAt" -> "Target: Grass Block";
+   694	            case "heldItem" -> "Diamond Sword (1561/1561)"; case "armor" -> "Armor: 4/4 (100%)"; case "potions" -> "Speed II 01:42";
+   695	            case "resources" -> "Fe:16 Au:4 Dia:2 Em:1"; case "account" -> mc.getUser().getName() + " (" + AccountManager.getCurrentModeLabel() + ")";
+   696	            case "totems" -> "Totems: 2"; case "arrows" -> "Arrows: 64"; case "pearls" -> "Pearls: 16";
+   697	            case "gapples" -> "Gapples: 8 (+1 EG)"; case "blocks" -> "Blocks: 192"; case "xpLevel" -> "XP: Lv 30 (64%)";
+   698	            case "netherCoords" -> "Nether: 15, -30"; case "chunkCoords" -> "Chunk: 7, -15 (8,0,0)";
+   699	            case "daylight" -> "Sunset in 04:12"; case "compass" -> "W · NW · [N] · NE · E";
+   700	            case "combatTarget" -> "Zombie: 16.0/20 HP (2.8m)"; case "durabilityAlert" -> "! Boots: 12%"; case "perfectMend" -> "[PERFECT MEND ✔]"; case "helmetDura" -> "Helm: 342/363 (94%)"; case "chestDura" -> "Chest: 350/528 (66%)"; case "legsDura" -> "Legs: 348/495 (70%)"; case "bootsDura" -> "Boots: 340/429 (79%)";
+   701	            default -> id;
+   702	        };
+   703	    }
+   704	
+   705	    private static final String[] COMPASS_PTS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+   706	    private static String compassText(float yaw) {
+   707	        int idx = Math.floorMod(Math.round((((yaw % 360f) + 360f) % 360f) / 45.0f), 8);
+   708	        return COMPASS_PTS[(idx + 6) % 8] + " · " + COMPASS_PTS[(idx + 7) % 8] + " · [" + COMPASS_PTS[idx] + "] · " + COMPASS_PTS[(idx + 1) % 8] + " · " + COMPASS_PTS[(idx + 2) % 8];
+   709	    }
+   710	
+   711	    private static int countItem(Inventory inv, Item item) {
+   712	        int t = 0; for (int i = 0; i < inv.getContainerSize(); i++) { ItemStack s = inv.getItem(i); if (!s.isEmpty() && s.is(item)) t += s.getCount(); } return t;
+   713	    }
+   714	    private static String formatItem(ItemStack s) {
+   715	        String n = s.getHoverName().getString();
+   716	        return s.isDamageableItem() ? n + " (" + Math.max(0, s.getMaxDamage() - s.getDamageValue()) + "/" + s.getMaxDamage() + ")" : n + (s.getCount() > 1 ? " x" + s.getCount() : "");
+   717	    }
+   718	    private static String slotDura(ItemStack s) {
+   719	        int m = s.getMaxDamage(), r = Math.max(0, m - s.getDamageValue());
+   720	        int pct = m > 0 ? (r * 100) / m : 100;
+   721	        return r + "/" + m + " (" + pct + "%)";
+   722	    }
+   723	
+   724	    private static String shortDur(ItemStack s) {
+   725	        if (!s.isDamageableItem()) return s.getHoverName().getString();
+   726	        int m = s.getMaxDamage(), r = Math.max(0, m - s.getDamageValue());
+   727	        return r + "/" + m + " (" + (m > 0 ? (r * 100) / m : 100) + "%)";
+   728	    }
+   729	    private static String facingText(float yaw) {
+   730	        float n = ((yaw % 360f) + 360f) % 360f;
+   731	        if (n >= 337.5f || n < 22.5f) return "South (+Z)"; if (n < 67.5f) return "SW (-X/+Z)"; if (n < 112.5f) return "West (-X)";
+   732	        if (n < 157.5f) return "NW (-X/-Z)"; if (n < 202.5f) return "North (-Z)"; if (n < 247.5f) return "NE (+X/-Z)";
+   733	        return n < 292.5f ? "East (+X)" : "SE (+X/+Z)";
+   734	    }
+   735	    private static String prettifyId(String raw) {
+   736	        StringBuilder sb = new StringBuilder();
+   737	        for (String p : raw.split("_")) { if (!p.isEmpty()) { if (sb.length() > 0) sb.append(' '); sb.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1)); } }
+   738	        return sb.toString();
+   739	    }
+   740	}
+
+===== src/main/java/com/liteclient/hud/LiteMediaController.java =====
+     1	package com.liteclient.hud;
+     2	
+     3	import com.liteclient.config.PlaylistManager;
+     4	import com.liteclient.gui.PolyUI;
+     5	import java.nio.file.Path;
+     6	import java.util.ArrayList;
+     7	import java.util.List;
+     8	import java.util.concurrent.ThreadLocalRandom;
+     9	import net.minecraft.client.Minecraft;
+    10	import net.minecraft.client.gui.GuiGraphicsExtractor;
+    11	import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+    12	import net.minecraft.client.resources.sounds.SoundInstance;
+    13	import net.minecraft.sounds.SoundEvent;
+    14	import net.minecraft.sounds.SoundEvents;
+    15	import net.minecraft.sounds.SoundSource;
+    16	
+    17	import java.io.BufferedReader;
+    18	import java.io.BufferedWriter;
+    19	import java.io.InputStreamReader;
+    20	import java.io.OutputStreamWriter;
+    21	import java.nio.charset.StandardCharsets;
+    22	import java.util.Base64;
+    23	import java.util.Locale;
+    24	import java.util.concurrent.BlockingQueue;
+    25	import java.util.concurrent.LinkedBlockingQueue;
+    26	import java.util.concurrent.TimeUnit;
+    27	
+    28	public final class LiteMediaController {
+    29	    private record McTrack(String name, String sub, SoundEvent sound) {}
+    30	
+    31	    private static final BlockingQueue<String> CMD_QUEUE = new LinkedBlockingQueue<>(16);
+    32	    private static volatile boolean started = false, osHasMedia = false, osPlaying = false;
+    33	    private static volatile String osTitle = "", osArtist = "", activeBus = "";
+    34	    private static volatile Process winProc = null;
+    35	    private static volatile int hasPlayerctl = -1; // -1 unknown, 0 no, 1 yes
+    36	
+    37	    // Built-in Minecraft Soundtrack Player state (lazy init to avoid <clinit> issues)
+    38	    private static McTrack[] mcTracks = null;
+    39	    private static int mcIdx = 0;
+    40	    private static boolean mcActive = false, mcPlaying = false, localActive = false;
+    41	    private static String localTitle = "", localSub = "", activePlaylist = PlaylistManager.PL_ALL;
+    42	    private static String currentTrackKey = "";
+    43	    private static SoundInstance mcSound = null;
+    44	    private static long popupUntilMs = 0L;
+    45	
+    46	    private static final String PS_SCRIPT =
+    47	            "$ErrorActionPreference='SilentlyContinue'\n" +
+    48	            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8\n" +
+    49	            "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n" +
+    50	            "$null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]\n" +
+    51	            "$null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]\n" +
+    52	            "$null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus,Windows.Media.Control,ContentType=WindowsRuntime]\n" +
+    53	            "$asTask=([System.WindowsRuntimeSystemExtensions].GetMethods()|Where-Object{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]\n" +
+    54	            "function Aw($op,$t){$tk=$asTask.MakeGenericMethod($t).Invoke($null,@($op));$tk.Wait(-1)|Out-Null;$tk.Result}\n" +
+    55	            "$mgr=Aw ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])\n" +
+    56	            "function Pick($m){$all=$m.GetSessions();foreach($x in $all){$pb=$x.GetPlaybackInfo();if($pb -and $pb.PlaybackStatus -eq 'Playing'){return $x}};if($all.Count -gt 0){return $all[0]};return $m.GetCurrentSession()}\n" +
+    57	            "while(($ln=[Console]::In.ReadLine()) -ne $null){\n" +
+    58	            "  $s=Pick $mgr\n" +
+    59	            "  if($ln -eq 'CMD|pp' -and $s){$null=Aw ($s.TryTogglePlayPauseAsync()) ([bool])}\n" +
+    60	            "  elseif($ln -eq 'CMD|nx' -and $s){$null=Aw ($s.TrySkipNextAsync()) ([bool])}\n" +
+    61	            "  elseif($ln -eq 'CMD|pv' -and $s){$null=Aw ($s.TrySkipPreviousAsync()) ([bool])}\n" +
+    62	            "  $s=Pick $mgr\n" +
+    63	            "  if(-not $s){[Console]::Out.WriteLine('NONE');[Console]::Out.Flush();continue}\n" +
+    64	            "  $pb=$s.GetPlaybackInfo();$st=if($pb -and $pb.PlaybackStatus -eq 'Playing'){'1'}else{'0'}\n" +
+    65	            "  $pr=Aw ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])\n" +
+    66	            "  $ti=if($pr -and $pr.Title){$pr.Title -replace '[\\r\\n\\|]',' '}else{''}\n" +
+    67	            "  $ar=if($pr -and $pr.Artist){$pr.Artist -replace '[\\r\\n\\|]',' '}else{''}\n" +
+    68	            "  if([string]::IsNullOrWhiteSpace($ti) -and [string]::IsNullOrWhiteSpace($ar)){[Console]::Out.WriteLine('NONE')}\n" +
+    69	            "  else{[Console]::Out.WriteLine(\"MEDIA|$st|$ti|$ar\")};[Console]::Out.Flush()\n" +
+    70	            "}\n";
+    71	
+    72	    private LiteMediaController() {}
+    73	
+    74	    private static McTrack[] tracks() {
+    75	        if (mcTracks != null) return mcTracks;
+    76	        mcTracks = new McTrack[]{
+    77	                new McTrack("Pigstep", "Lena Raine", SoundEvents.MUSIC_DISC_PIGSTEP.value()),
+    78	                new McTrack("Otherside", "Lena Raine", SoundEvents.MUSIC_DISC_OTHERSIDE.value()),
+    79	                new McTrack("Creator", "Lena Raine", SoundEvents.MUSIC_DISC_CREATOR.value()),
+    80	                new McTrack("Creator (Box)", "Lena Raine", SoundEvents.MUSIC_DISC_CREATOR_MUSIC_BOX.value()),
+    81	                new McTrack("Precipice", "Aaron Cherof", SoundEvents.MUSIC_DISC_PRECIPICE.value()),
+    82	                new McTrack("Relic", "Aaron Cherof", SoundEvents.MUSIC_DISC_RELIC.value()),
+    83	                new McTrack("Tears", "Amos Roddy", SoundEvents.MUSIC_DISC_TEARS.value()),
+    84	                new McTrack("Lava Chicken", "MC Disc", SoundEvents.MUSIC_DISC_LAVA_CHICKEN.value()),
+    85	                new McTrack("Bounce", "MC Disc", SoundEvents.MUSIC_DISC_BOUNCE.value()),
+    86	                new McTrack("Cat", "C418", SoundEvents.MUSIC_DISC_CAT.value()),
+    87	                new McTrack("Wait", "C418", SoundEvents.MUSIC_DISC_WAIT.value()),
+    88	                new McTrack("Stal", "C418", SoundEvents.MUSIC_DISC_STAL.value()),
+    89	                new McTrack("Chirp", "C418", SoundEvents.MUSIC_DISC_CHIRP.value()),
+    90	                new McTrack("Blocks", "C418", SoundEvents.MUSIC_DISC_BLOCKS.value()),
+    91	                new McTrack("Mall", "C418", SoundEvents.MUSIC_DISC_MALL.value()),
+    92	                new McTrack("Mellohi", "C418", SoundEvents.MUSIC_DISC_MELLOHI.value()),
+    93	                new McTrack("Strad", "C418", SoundEvents.MUSIC_DISC_STRAD.value()),
+    94	                new McTrack("Far", "C418", SoundEvents.MUSIC_DISC_FAR.value()),
+    95	                new McTrack("Ward", "C418", SoundEvents.MUSIC_DISC_WARD.value()),
+    96	                new McTrack("13", "C418", SoundEvents.MUSIC_DISC_13.value()),
+    97	                new McTrack("11", "C418", SoundEvents.MUSIC_DISC_11.value()),
+    98	                new McTrack("5", "Samuel Åberg", SoundEvents.MUSIC_DISC_5.value()),
+    99	                new McTrack("Overworld", "MC OST", SoundEvents.MUSIC_GAME.value()),
+   100	                new McTrack("Creative", "MC OST", SoundEvents.MUSIC_CREATIVE.value()),
+   101	                new McTrack("Menu", "MC OST", SoundEvents.MUSIC_MENU.value()),
+   102	                new McTrack("Underwater", "MC OST", SoundEvents.MUSIC_UNDER_WATER.value()),
+   103	                new McTrack("The End", "MC OST", SoundEvents.MUSIC_END.value()),
+   104	                new McTrack("Dragon Fight", "MC OST", SoundEvents.MUSIC_DRAGON.value()),
+   105	                new McTrack("Credits", "C418 • Alpha", SoundEvents.MUSIC_CREDITS.value()),
+   106	                new McTrack("Badlands", "MC Biome OST", SoundEvents.MUSIC_BIOME_BADLANDS.value()),
+   107	                new McTrack("Bamboo Jungle", "MC Biome OST", SoundEvents.MUSIC_BIOME_BAMBOO_JUNGLE.value()),
+   108	                new McTrack("Basalt Deltas", "MC Biome OST", SoundEvents.MUSIC_BIOME_BASALT_DELTAS.value()),
+   109	                new McTrack("Cherry Grove", "MC Biome OST", SoundEvents.MUSIC_BIOME_CHERRY_GROVE.value()),
+   110	                new McTrack("Crimson Forest", "MC Biome OST", SoundEvents.MUSIC_BIOME_CRIMSON_FOREST.value()),
+   111	                new McTrack("Deep Dark", "MC Biome OST", SoundEvents.MUSIC_BIOME_DEEP_DARK.value()),
+   112	                new McTrack("Desert", "MC Biome OST", SoundEvents.MUSIC_BIOME_DESERT.value()),
+   113	                new McTrack("Dripstone Caves", "MC Biome OST", SoundEvents.MUSIC_BIOME_DRIPSTONE_CAVES.value()),
+   114	                new McTrack("Flower Forest", "MC Biome OST", SoundEvents.MUSIC_BIOME_FLOWER_FOREST.value()),
+   115	                new McTrack("Forest", "MC Biome OST", SoundEvents.MUSIC_BIOME_FOREST.value()),
+   116	                new McTrack("Frozen Peaks", "MC Biome OST", SoundEvents.MUSIC_BIOME_FROZEN_PEAKS.value()),
+   117	                new McTrack("Grove", "MC Biome OST", SoundEvents.MUSIC_BIOME_GROVE.value()),
+   118	                new McTrack("Jagged Peaks", "MC Biome OST", SoundEvents.MUSIC_BIOME_JAGGED_PEAKS.value()),
+   119	                new McTrack("Jungle", "MC Biome OST", SoundEvents.MUSIC_BIOME_JUNGLE.value()),
+   120	                new McTrack("Lush Caves", "MC Biome OST", SoundEvents.MUSIC_BIOME_LUSH_CAVES.value()),
+   121	                new McTrack("Meadow", "MC Biome OST", SoundEvents.MUSIC_BIOME_MEADOW.value()),
+   122	                new McTrack("Nether Wastes", "MC Biome OST", SoundEvents.MUSIC_BIOME_NETHER_WASTES.value()),
+   123	                new McTrack("Old Growth Taiga", "MC Biome OST", SoundEvents.MUSIC_BIOME_OLD_GROWTH_TAIGA.value()),
+   124	                new McTrack("Snowy Slopes", "MC Biome OST", SoundEvents.MUSIC_BIOME_SNOWY_SLOPES.value()),
+   125	                new McTrack("Soul Sand Valley", "MC Biome OST", SoundEvents.MUSIC_BIOME_SOUL_SAND_VALLEY.value()),
+   126	                new McTrack("Sparse Jungle", "MC Biome OST", SoundEvents.MUSIC_BIOME_SPARSE_JUNGLE.value()),
+   127	                new McTrack("Stony Peaks", "MC Biome OST", SoundEvents.MUSIC_BIOME_STONY_PEAKS.value()),
+   128	                new McTrack("Sulfur Caves", "MC Biome OST", SoundEvents.MUSIC_BIOME_SULFUR_CAVES.value()),
+   129	                new McTrack("Swamp", "MC Biome OST", SoundEvents.MUSIC_BIOME_SWAMP.value()),
+   130	                new McTrack("Warped Forest", "MC Biome OST", SoundEvents.MUSIC_BIOME_WARPED_FOREST.value())
+   131	        };
+   132	        return mcTracks;
+   133	    }
+   134	
+   135	    public static boolean hasMedia() { return localActive || mcActive || osHasMedia || System.currentTimeMillis() < popupUntilMs; }
+   136	    public static boolean isPlaying() { return localActive ? (LiteLocalAudio.isPlaying() && !LiteLocalAudio.isPaused()) : (mcActive ? mcPlaying : osPlaying); }
+   137	    public static String getTitle() { return localActive ? localTitle : (mcActive ? tracks()[mcIdx].name() : osTitle); }
+   138	    public static String getArtist() { return localActive ? localSub : (mcActive ? tracks()[mcIdx].sub() : osArtist); }
+   139	
+   140	    public static void toggleOrStartMcMusic(Minecraft mc) {
+   141	        if (mc == null) return;
+   142	        if (!mcActive || !mcPlaying) playMcTrack(mc, mcIdx);
+   143	        else { stopMcMusic(mc); popupUntilMs = System.currentTimeMillis() + 3000L; }
+   144	    }
+   145	
+   146	    public static void playMcTrack(Minecraft mc, int index) {
+   147	        if (mc == null) return;
+   148	        McTrack[] ts = tracks();
+   149	        mcIdx = Math.floorMod(index, ts.length);
+   150	        stopMcOnly(mc);
+   151	        mc.getSoundManager().stop(null, SoundSource.MUSIC);
+   152	        mcSound = SimpleSoundInstance.forMusic(ts[mcIdx].sound());
+   153	        mc.getSoundManager().play(mcSound);
+   154	        LiteLocalAudio.stop(); localActive = false; mcActive = true; mcPlaying = true; currentTrackKey = "mc:" + mcIdx;
+   155	        popupUntilMs = System.currentTimeMillis() + 4500L;
+   156	    }
+   157	
+   158	    private static void stopMcOnly(Minecraft mc) {
+   159	        if (mcSound != null) { mc.getSoundManager().stop(mcSound); mcSound = null; }
+   160	    }
+   161	
+   162	    public static void stopMcMusic(Minecraft mc) {
+   163	        if (mc != null) stopMcOnly(mc);
+   164	        mcPlaying = false; mcActive = false;
+   165	    }
+   166	
+   167	    public static void tick(Minecraft mc) {
+   168	        if (localActive && LiteLocalAudio.consumeFinished()) { stepPlaylist(mc, 1); return; }
+   169	        if (mc == null || !mcActive || !mcPlaying || mcSound == null) return;
+   170	        if (!mc.getSoundManager().isActive(mcSound)) stepPlaylist(mc, 1);
+   171	    }
+   172	
+   173	
+   174	    public static int getMcTrackCount() { return tracks().length; }
+   175	    public static String getMcTrackName(int i) { return tracks()[Math.floorMod(i, tracks().length)].name(); }
+   176	    public static String getMcTrackArtist(int i) { return tracks()[Math.floorMod(i, tracks().length)].sub(); }
+   177	    public static String getCurrentKey() { return currentTrackKey; }
+   178	    public static String getActivePlaylist() { return activePlaylist; }
+   179	    public static void setActivePlaylist(String pl) { activePlaylist = pl; }
+   180	
+   181	    public static List<String> getPlaylistKeys(String pl) {
+   182	        List<String> keys = new ArrayList<>();
+   183	        if (PlaylistManager.PL_ALL.equals(pl) || PlaylistManager.PL_MC.equals(pl)) {
+   184	            for (int i = 0; i < tracks().length; i++) keys.add("mc:" + i);
+   185	        }
+   186	        if (PlaylistManager.PL_ALL.equals(pl) || PlaylistManager.PL_LOCAL.equals(pl)) {
+   187	            for (Path f : PlaylistManager.getLocalFiles()) keys.add("file:" + f.getFileName().toString());
+   188	        }
+   189	        if (!PlaylistManager.isBuiltin(pl)) keys.addAll(PlaylistManager.getTrackKeys(pl));
+   190	        return keys;
+   191	    }
+   192	
+   193	    public static void playKey(Minecraft mc, String key, String playlist) {
+   194	        if (key == null || key.isEmpty()) return;
+   195	        activePlaylist = playlist;
+   196	        currentTrackKey = key;
+   197	        if (key.startsWith("mc:")) {
+   198	            LiteLocalAudio.stop(); localActive = false;
+   199	            try { playMcTrack(mc, Integer.parseInt(key.substring(3))); } catch (Exception ignored) {}
+   200	        } else if (key.startsWith("file:")) {
+   201	            String fn = key.substring(5);
+   202	            Path f = PlaylistManager.resolveFile(fn);
+   203	            if (f == null) return;
+   204	            stopMcMusic(mc);
+   205	            int dot = fn.lastIndexOf('.');
+   206	            localTitle = dot > 0 ? fn.substring(0, dot) : fn;
+   207	            localSub = (dot > 0 ? fn.substring(dot + 1).toUpperCase(Locale.ROOT) : "AUDIO") + " • Local";
+   208	            localActive = true;
+   209	            LiteLocalAudio.playFile(f, PlaylistManager.getData().volume);
+   210	            popupUntilMs = System.currentTimeMillis() + 4500L;
+   211	        }
+   212	    }
+   213	
+   214	    public static void stepPlaylist(Minecraft mc, int delta) {
+   215	        List<String> keys = getPlaylistKeys(activePlaylist);
+   216	        if (keys.isEmpty()) { playMcTrack(mc, mcIdx + delta); return; }
+   217	        PlaylistManager.Data d = PlaylistManager.getData();
+   218	        if (d.repeatMode == 2 && delta > 0 && !currentTrackKey.isEmpty() && keys.contains(currentTrackKey)) {
+   219	            playKey(mc, currentTrackKey, activePlaylist); return;
+   220	        }
+   221	        int cur = keys.indexOf(currentTrackKey);
+   222	        int next;
+   223	        if (d.shuffle && keys.size() > 1) {
+   224	            next = ThreadLocalRandom.current().nextInt(keys.size());
+   225	            if (next == cur) next = (next + 1) % keys.size();
+   226	        } else {
+   227	            next = cur < 0 ? 0 : Math.floorMod(cur + delta, keys.size());
+   228	            if (d.repeatMode == 0 && cur >= 0 && delta > 0 && cur + 1 >= keys.size()) { stopAll(mc); return; }
+   229	        }
+   230	        playKey(mc, keys.get(next), activePlaylist);
+   231	    }
+   232	
+   233	    public static void stopAll(Minecraft mc) {
+   234	        LiteLocalAudio.stop(); localActive = false; stopMcMusic(mc); currentTrackKey = "";
+   235	    }
+   236	
+   237	    public static void togglePlayPause() {
+   238	        Minecraft mc = Minecraft.getInstance();
+   239	        if (localActive) { LiteLocalAudio.togglePause(); popupUntilMs = System.currentTimeMillis() + 3000L; return; }
+   240	        if (mcActive || (!osHasMedia && mc != null)) { toggleOrStartMcMusic(mc); return; }
+   241	        ensureStarted(); CMD_QUEUE.offer("CMD|pp");
+   242	    }
+   243	
+   244	    public static void nextTrack() {
+   245	        Minecraft mc = Minecraft.getInstance();
+   246	        if (localActive || mcActive || (!osHasMedia && mc != null)) { stepPlaylist(mc, 1); return; }
+   247	        ensureStarted(); CMD_QUEUE.offer("CMD|nx");
+   248	    }
+   249	
+   250	    public static void prevTrack() {
+   251	        Minecraft mc = Minecraft.getInstance();
+   252	        if (localActive || mcActive || (!osHasMedia && mc != null)) { stepPlaylist(mc, -1); return; }
+   253	        ensureStarted(); CMD_QUEUE.offer("CMD|pv");
+   254	    }
+   255	
+   256	    public static synchronized void ensureStarted() {
+   257	        if (started) return;
+   258	        started = true;
+   259	        boolean win = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+   260	        Thread t = new Thread(win ? LiteMediaController::runWindows : LiteMediaController::runLinux, "LiteClient-MediaBridge");
+   261	        t.setDaemon(true); t.start();
+   262	        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+   263	            if (winProc != null) try { winProc.destroyForcibly(); } catch (Throwable ignored) {}
+   264	        }, "LiteClient-MediaCleanup"));
+   265	    }
+   266	
+   267	    private static void runWindows() {
+   268	        try {
+   269	            String enc = Base64.getEncoder().encodeToString(PS_SCRIPT.getBytes(StandardCharsets.UTF_16LE));
+   270	            Process p = new ProcessBuilder("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc).start();
+   271	            winProc = p;
+   272	            try (BufferedWriter out = new BufferedWriter(new OutputStreamWriter(p.getOutputStream(), StandardCharsets.UTF_8));
+   273	                 BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+   274	                while (p.isAlive()) {
+   275	                    String cmd = CMD_QUEUE.poll(1200, TimeUnit.MILLISECONDS);
+   276	                    out.write(cmd != null ? cmd : "POLL"); out.newLine(); out.flush();
+   277	                    parseLine(in.readLine());
+   278	                }
+   279	            }
+   280	        } catch (Throwable ignored) { osHasMedia = false; }
+   281	    }
+   282	
+   283	    private static void runLinux() {
+   284	        while (true) {
+   285	            try {
+   286	                String cmd = CMD_QUEUE.poll(1200, TimeUnit.MILLISECONDS);
+   287	                if (hasPlayerctl == -1) {
+   288	                    try { hasPlayerctl = new ProcessBuilder("which", "playerctl").start().waitFor() == 0 ? 1 : 0; }
+   289	                    catch (Throwable t) { hasPlayerctl = 0; }
+   290	                }
+   291	                if (hasPlayerctl == 1) pollPlayerctl(cmd);
+   292	                else pollGdbus(cmd);
+   293	            } catch (Throwable ignored) { osHasMedia = false; }
+   294	        }
+   295	    }
+   296	
+   297	    private static void pollPlayerctl(String cmd) throws Exception {
+   298	        if (cmd != null) {
+   299	            String act = "CMD|pp".equals(cmd) ? "play-pause" : ("CMD|nx".equals(cmd) ? "next" : "previous");
+   300	            new ProcessBuilder("playerctl", "-a", act).start().waitFor(1, TimeUnit.SECONDS);
+   301	        }
+   302	        String all = execRead("playerctl", "-a", "metadata", "--format", "{{status}}|{{title}}|{{artist}}");
+   303	        if (all.isEmpty()) { osHasMedia = false; return; }
+   304	        String pick = null;
+   305	        for (String line : all.split("\n")) {
+   306	            if (line.trim().isEmpty() || line.indexOf('|') < 0) continue;
+   307	            if (pick == null) pick = line.trim();
+   308	            if (line.startsWith("Playing|")) { pick = line.trim(); break; }
+   309	        }
+   310	        if (pick == null) { osHasMedia = false; return; }
+   311	        parseLine("MEDIA|" + (pick.startsWith("Playing|") ? "1" : "0") + pick.substring(pick.indexOf('|')));
+   312	    }
+   313	
+   314	    private static void pollGdbus(String cmd) throws Exception {
+   315	        if (cmd != null && !activeBus.isEmpty()) {
+   316	            String m = "CMD|pp".equals(cmd) ? "PlayPause" : ("CMD|nx".equals(cmd) ? "Next" : "Previous");
+   317	            new ProcessBuilder("gdbus", "call", "--session", "--dest", activeBus, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player." + m).start().waitFor(1, TimeUnit.SECONDS);
+   318	        }
+   319	        String names = execRead("gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames");
+   320	        String bestBus = "", bestSt = "0", bestTitle = "", bestArtist = "";
+   321	        int pos = 0;
+   322	        while ((pos = names.indexOf("org.mpris.MediaPlayer2.", pos)) >= 0) {
+   323	            int end = pos;
+   324	            while (end < names.length() && names.charAt(end) != '\'' && names.charAt(end) != '"' && names.charAt(end) != ',') end++;
+   325	            String bus = names.substring(pos, end); pos = end;
+   326	            String stOut = execRead("gdbus", "call", "--session", "--dest", bus, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get", "org.mpris.MediaPlayer2.Player", "PlaybackStatus");
+   327	            String st = stOut.contains("Playing") ? "1" : "0";
+   328	            String md = execRead("gdbus", "call", "--session", "--dest", bus, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get", "org.mpris.MediaPlayer2.Player", "Metadata");
+   329	            String ti = grabGdbus(md, "'xesam:title': <");
+   330	            String ar = grabGdbus(md, "'xesam:artist': <[");
+   331	            if (ti.isEmpty() && ar.isEmpty()) continue;
+   332	            if (bestBus.isEmpty() || "1".equals(st)) {
+   333	                bestBus = bus; bestSt = st; bestTitle = ti; bestArtist = ar;
+   334	                if ("1".equals(st)) break;
+   335	            }
+   336	        }
+   337	        activeBus = bestBus;
+   338	        if (bestBus.isEmpty()) osHasMedia = false;
+   339	        else parseLine("MEDIA|" + bestSt + "|" + bestTitle + "|" + bestArtist);
+   340	    }
+   341	
+   342	    private static String grabGdbus(String s, String key) {
+   343	        int i = s.indexOf(key); if (i < 0) return "";
+   344	        i += key.length(); if (i >= s.length()) return "";
+   345	        char q = s.charAt(i); if (q != '\'' && q != '"') return "";
+   346	        int e = s.indexOf(q, i + 1);
+   347	        return e > i ? s.substring(i + 1, e).replace('\n', ' ').replace('|', ' ') : "";
+   348	    }
+   349	
+   350	    private static String execRead(String... cmd) {
+   351	        try {
+   352	            Process p = new ProcessBuilder(cmd).start();
+   353	            StringBuilder sb = new StringBuilder();
+   354	            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+   355	                String l; while ((l = r.readLine()) != null) { if (sb.length() > 0) sb.append('\n'); sb.append(l); }
+   356	            }
+   357	            p.waitFor(1, TimeUnit.SECONDS);
+   358	            return sb.toString();
+   359	        } catch (Throwable ignored) { return ""; }
+   360	    }
+   361	
+   362	    private static void parseLine(String line) {
+   363	        if (line == null || !line.startsWith("MEDIA|")) { osHasMedia = false; return; }
+   364	        String[] parts = line.split("\\|", 4);
+   365	        if (parts.length < 4) { osHasMedia = false; return; }
+   366	        osPlaying = "1".equals(parts[1]); osTitle = parts[2].trim(); osArtist = parts[3].trim();
+   367	        osHasMedia = !osTitle.isEmpty() || !osArtist.isEmpty();
+   368	    }
+   369	
+   370	    public static LiteHudRenderer.BoxBounds renderWidget(GuiGraphicsExtractor g, Minecraft mc, int x, int y, int alpha, boolean preview, boolean interactive, int mx, int my, float scale) {
+   371	        boolean show = preview || hasMedia();
+   372	        if (!show) return new LiteHudRenderer.BoxBounds(x, y, 0, 0);
+   373	        boolean play = preview ? true : isPlaying();
+   374	        String tStr = preview ? "Pigstep" : (getTitle().isEmpty() ? "Minecraft OST" : getTitle());
+   375	        String aStr = preview ? "Lena Raine • F10" : (getArtist().isEmpty() ? (play ? "Playing" : "Paused") : getArtist());
+   376	        int w = 176, h = 40;
+   377	        boolean scaled = Math.abs(scale - 1.0f) > 0.01f;
+   378	        if (scaled) { g.pose().pushMatrix(); g.pose().translate((float) x, (float) y); g.pose().scale(scale, scale); g.pose().translate((float) -x, (float) -y); }
+   379	        try {
+   380	            int a = Math.max(preview || interactive ? 195 : 0, Math.min(255, alpha));
+   381	            int accent = mcActive ? PolyUI.SKY : (play ? PolyUI.GREEN : PolyUI.AMBER);
+   382	            PolyUI.drawCard(g, x, y, w, h, 6, PolyUI.withAlpha(PolyUI.BG_BASE, a), interactive ? PolyUI.ACCENT : PolyUI.withAlpha(accent, 0x85), PolyUI.SHEEN, false);
+   383	            PolyUI.drawCard(g, x + 6, y + 6, 28, 28, 6, PolyUI.withAlpha(accent, 0x26), PolyUI.withAlpha(accent, 0x80), 0, false);
+   384	            drawNote(g, x + 16, y + 15, accent);
+   385	            PolyUI.drawGlowDot(g, x + 28, y + 8, accent);
+   386	            int tx = x + 40, textMax = interactive ? 74 : (w - 48);
+   387	            g.text(mc.font, mc.font.plainSubstrByWidth(tStr, textMax), tx, y + 9, PolyUI.TEXT_PRIMARY, true);
+   388	            g.text(mc.font, mc.font.plainSubstrByWidth(aStr, textMax), tx, y + 22, PolyUI.TEXT_MUTED, false);
+   389	            int bx = x + w - 58, by = y + 11;
+   390	            int lmx = scaled ? (int) (x + (mx - x) / scale) : mx, lmy = scaled ? (int) (y + (my - y) / scale) : my;
+   391	            drawCtrl(g, bx, by, 16, 18, 0, false, interactive && hit(lmx, lmy, bx, by, 16, 18), interactive);
+   392	            drawCtrl(g, bx + 18, by, 18, 18, play ? 2 : 1, true, interactive && hit(lmx, lmy, bx + 18, by, 18, 18), interactive);
+   393	            drawCtrl(g, bx + 38, by, 16, 18, 3, false, interactive && hit(lmx, lmy, bx + 38, by, 16, 18), interactive);
+   394	        } finally { if (scaled) g.pose().popMatrix(); }
+   395	        return new LiteHudRenderer.BoxBounds(x, y, w, h);
+   396	    }
+   397	
+   398	    public static boolean handleWidgetClick(double mx, double my, int x, int y, float scale) {
+   399	        if (!hasMedia()) return false;
+   400	        float sc = scale <= 0.1f ? 1.0f : scale;
+   401	        double lx = x + (mx - x) / sc, ly = y + (my - y) / sc;
+   402	        int bx = x + 176 - 58, by = y + 11;
+   403	        if (hit(lx, ly, bx, by, 16, 18)) { prevTrack(); return true; }
+   404	        if (hit(lx, ly, bx + 18, by, 18, 18)) { togglePlayPause(); return true; }
+   405	        if (hit(lx, ly, bx + 38, by, 16, 18)) { nextTrack(); return true; }
+   406	        return false;
+   407	    }
+   408	
+   409	    private static void drawCtrl(GuiGraphicsExtractor g, int x, int y, int w, int h, int kind, boolean main, boolean hov, boolean active) {
+   410	        PolyUI.drawCard(g, x, y, w, h, 4, hov ? PolyUI.ACCENT : (main ? PolyUI.ACCENT_SOFT : PolyUI.withAlpha(PolyUI.CARD_BG, active ? 0xEE : 0x88)), hov ? PolyUI.ACCENT_HOVER : (main ? PolyUI.withAlpha(PolyUI.ACCENT, 0x80) : PolyUI.withAlpha(PolyUI.BORDER_HOVER, active ? 0xC0 : 0x55)), 0, false);
+   411	        int col = hov || active ? PolyUI.TEXT_PRIMARY : PolyUI.TEXT_MUTED, cx = x + w / 2, cy = y + h / 2;
+   412	        if (kind == 0) { g.fill(cx - 4, cy - 3, cx - 3, cy + 4, col); drawTriLeft(g, cx, cy, col); }
+   413	        else if (kind == 1) drawTriRight(g, cx - 1, cy, col);
+   414	        else if (kind == 2) { g.fill(cx - 3, cy - 3, cx - 1, cy + 4, col); g.fill(cx + 1, cy - 3, cx + 3, cy + 4, col); }
+   415	        else { drawTriRight(g, cx - 3, cy, col); g.fill(cx + 3, cy - 3, cx + 4, cy + 4, col); }
+   416	    }
+   417	    private static void drawTriRight(GuiGraphicsExtractor g, int x, int y, int c) { g.fill(x - 1, y - 3, x, y + 4, c); g.fill(x, y - 2, x + 1, y + 3, c); g.fill(x + 1, y - 1, x + 2, y + 2, c); g.fill(x + 2, y, x + 3, y + 1, c); }
+   418	    private static void drawTriLeft(GuiGraphicsExtractor g, int x, int y, int c) { g.fill(x + 2, y - 3, x + 3, y + 4, c); g.fill(x + 1, y - 2, x + 2, y + 3, c); g.fill(x, y - 1, x + 1, y + 2, c); g.fill(x - 1, y, x, y + 1, c); }
+   419	    private static void drawNote(GuiGraphicsExtractor g, int x, int y, int c) { g.fill(x + 3, y, x + 8, y + 2, c); g.fill(x + 3, y + 2, x + 4, y + 8, c); g.fill(x + 7, y + 2, x + 8, y + 7, c); PolyUI.roundedFill(g, x, y + 6, 4, 3, 1, c); PolyUI.roundedFill(g, x + 5, y + 5, 3, 3, 1, c); }
+   420	    private static boolean hit(double mx, double my, int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
+   421	}
+
+===== src/main/java/com/liteclient/mixin/SubfolderPacksMixin.java =====
+     1	package com.liteclient.mixin;
+     2	
+     3	import net.minecraft.server.packs.repository.FolderRepositorySource;
+     4	import net.minecraft.server.packs.repository.Pack;
+     5	import net.minecraft.world.level.validation.DirectoryValidator;
+     6	import org.spongepowered.asm.mixin.Mixin;
+     7	import org.spongepowered.asm.mixin.injection.At;
+     8	import org.spongepowered.asm.mixin.injection.Inject;
+     9	import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+    10	
+    11	import java.nio.file.DirectoryStream;
+    12	import java.nio.file.Files;
+    13	import java.nio.file.Path;
+    14	import java.util.function.BiConsumer;
+    15	
+    16	@Mixin(FolderRepositorySource.class)
+    17	public abstract class SubfolderPacksMixin {
+    18	    private static final ThreadLocal<Integer> LITE_DEPTH = ThreadLocal.withInitial(() -> 0);
+    19	
+    20	    @Inject(method = "discoverPacks", at = @At("TAIL"))
+    21	    private static void liteclient$discoverSubfolderPacks(
+    22	            Path folder, DirectoryValidator validator,
+    23	            BiConsumer<Path, Pack.ResourcesSupplier> consumer, CallbackInfo ci
+    24	    ) {
+    25	        int depth = LITE_DEPTH.get();
+    26	        if (depth >= 3 || folder == null || !Files.isDirectory(folder)) return;
+    27	        LITE_DEPTH.set(depth + 1);
+    28	        try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder)) {
+    29	            for (Path sub : stream) {
+    30	                if (!Files.isDirectory(sub) || Files.isSymbolicLink(sub)) continue;
+    31	                String name = sub.getFileName() == null ? "" : sub.getFileName().toString();
+    32	                if (name.isEmpty() || name.startsWith(".")) continue;
+    33	                if (Files.exists(sub.resolve("pack.mcmeta"))) continue;
+    34	                try {
+    35	                    FolderRepositorySource.discoverPacks(sub, validator, consumer);
+    36	                } catch (Throwable ignored) {}
+    37	            }
+    38	        } catch (Throwable ignored) {
+    39	        } finally {
+    40	            LITE_DEPTH.set(depth);
+    41	        }
+    42	    }
+    43	}
+
